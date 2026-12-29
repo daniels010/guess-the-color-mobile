@@ -88,6 +88,10 @@ fun GuessTheColorGameTheme(
     }
 
     CompositionLocalProvider(LocalGameColors provides tokens) {
-        MaterialTheme(colorScheme = m3Scheme, content = content)
+        MaterialTheme(
+            colorScheme = m3Scheme,
+            typography = GameTypography,
+            content = content
+        )
     }
 }
