@@ -1,6 +1,8 @@
 package com.danielsouza.guessthecolor.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,24 +15,50 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.danielsouza.guessthecolor.ui.theme.GameTheme
 
 @Composable
 fun MenuScreen(
     nextUnlockedLevel: Int,
+    isDarkTheme: Boolean,
+    onToggleTheme: () -> Unit,
     onPlayClick: () -> Unit,
     onLevelsClick: () -> Unit,
     onRankingClick: () -> Unit
 ) {
+    val colors = GameTheme.colors
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF7F9FC))
+            .background(colors.background)
             .systemBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Spacer(Modifier.height(16.dp))
+        // Topo com botão de alternar Claro / Escuro
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            Surface(
+                color = colors.surface,
+                shape = RoundedCornerShape(999.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .border(1.dp, colors.border, RoundedCornerShape(999.dp))
+                    .clickable(onClick = onToggleTheme)
+            ) {
+                Text(
+                    text = if (isDarkTheme) "☀️ Modo Claro" else "🌙 Modo Escuro",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
 
         // Identidade visual com as 3 primárias flat
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -44,14 +72,14 @@ fun MenuScreen(
                 text = "Guess The Color",
                 fontSize = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF0F172A)
+                color = colors.textPrimary
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "Misture as tintas e acerte o tom",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFF64748B)
+                color = colors.textSecondary
             )
         }
 
@@ -62,7 +90,10 @@ fun MenuScreen(
         ) {
             Button(
                 onClick = onPlayClick,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0F172A)),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primaryAction,
+                    contentColor = colors.onPrimaryAction
+                ),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth().height(54.dp)
             ) {
@@ -75,22 +106,28 @@ fun MenuScreen(
             FilledTonalButton(
                 onClick = onLevelsClick,
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = Color.White,
-                    contentColor = Color(0xFF0F172A)
+                    containerColor = colors.surface,
+                    contentColor = colors.textPrimary
                 ),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().height(52.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .border(1.dp, colors.border, RoundedCornerShape(16.dp))
             ) {
                 Text("Selecionar Fase", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
             FilledTonalButton(
                 onClick = onRankingClick,
                 colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = Color.White,
-                    contentColor = Color(0xFF0F172A)
+                    containerColor = colors.surface,
+                    contentColor = colors.textPrimary
                 ),
                 shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().height(52.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .border(1.dp, colors.border, RoundedCornerShape(16.dp))
             ) {
                 Text("Ranking Geral", fontSize = 15.sp, fontWeight = FontWeight.Bold)
             }
@@ -99,7 +136,7 @@ fun MenuScreen(
         Text(
             text = "MVP v1.0 · Offline",
             fontSize = 11.sp,
-            color = Color(0xFF94A3B8)
+            color = colors.textMuted
         )
     }
 }

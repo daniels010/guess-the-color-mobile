@@ -12,19 +12,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danielsouza.guessthecolor.core.domain.model.MatchScoreRecord
+import com.danielsouza.guessthecolor.ui.theme.GameTheme
 
 @Composable
 fun RankingScreen(
     scores: List<MatchScoreRecord>,
     onBack: () -> Unit
 ) {
+    val colors = GameTheme.colors
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF7F9FC))
+            .background(colors.background)
             .systemBarsPadding()
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
@@ -34,13 +38,13 @@ fun RankingScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TextButton(onClick = onBack) {
-                Text("‹ Voltar", fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                Text("‹ Voltar", fontWeight = FontWeight.Bold, color = colors.textPrimary)
             }
             Text(
                 text = "Ranking Geral",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF0F172A)
+                color = colors.textPrimary
             )
         }
 
@@ -51,7 +55,8 @@ fun RankingScreen(
                 Text(
                     text = "Nenhuma partida concluída ainda.\nConclua uma fase para aparecer aqui!",
                     fontSize = 14.sp,
-                    color = Color(0xFF64748B)
+                    color = colors.textSecondary,
+                    textAlign = TextAlign.Center
                 )
             }
         } else {
@@ -61,11 +66,11 @@ fun RankingScreen(
             ) {
                 itemsIndexed(scores) { index, record ->
                     Surface(
-                        color = Color.White,
+                        color = colors.surface,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(16.dp))
+                            .border(1.dp, colors.border, RoundedCornerShape(16.dp))
                     ) {
                         Row(
                             modifier = Modifier
@@ -82,19 +87,19 @@ fun RankingScreen(
                                     text = "#${index + 1}",
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = if (index == 0) Color(0xFFD97706) else Color(0xFF64748B)
+                                    color = if (index == 0) Color(0xFFF59E0B) else colors.textSecondary
                                 )
                                 Column {
                                     Text(
                                         text = "Fase ${record.levelNumber}",
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0F172A)
+                                        color = colors.textPrimary
                                     )
                                     Text(
                                         text = "${"%.1f".format(record.accuracyPercent)}% · ${record.remainingSeconds}s restantes",
                                         fontSize = 11.sp,
-                                        color = Color(0xFF64748B)
+                                        color = colors.textSecondary
                                     )
                                 }
                             }
@@ -102,7 +107,7 @@ fun RankingScreen(
                                 text = "${"%,d".format(record.score).replace(',', '.')} pts",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0F172A)
+                                color = colors.textPrimary
                             )
                         }
                     }

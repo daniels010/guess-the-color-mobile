@@ -5,7 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.*
 import com.danielsouza.guessthecolor.core.datalocal.LevelProgressEntity
 import com.danielsouza.guessthecolor.core.datalocal.LocalGameRepository
@@ -22,6 +22,7 @@ import com.danielsouza.guessthecolor.gameplay.GameplayScreen
 import com.danielsouza.guessthecolor.ui.screens.LevelsScreen
 import com.danielsouza.guessthecolor.ui.screens.MenuScreen
 import com.danielsouza.guessthecolor.ui.screens.RankingScreen
+import com.danielsouza.guessthecolor.ui.theme.GuessTheColorGameTheme
 import kotlinx.coroutines.launch
 
 private sealed interface AppScreen {
@@ -37,9 +38,18 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val repository = LocalGameRepository.create(applicationContext)
+        val prefs = getSharedPreferences("game_settings", MODE_PRIVATE)
 
         setContent {
-            MaterialTheme {
+            val systemDark = isSystemInDarkTheme()
+            var darkThemeOverride by remember {
+                mutableStateOf(
+                    if (prefs.contains("dark_theme")) prefs.getBoolean("dark_theme", false) else null
+                )
+            }
+            val isDarkTheme = darkThemeOverride ?: systemDark
+
+            GuessTheColorGameTheme(darkTheme = isDarkTheme) {
                 val scope = rememberCoroutineScope()
                 var currentScreen by remember { mutableStateOf<AppScreen>(AppScreen.Menu) }
                 var progressMap by remember { mutableStateOf(emptyMap<Int, LevelProgressEntity>()) }
@@ -94,6 +104,12 @@ class MainActivity : ComponentActivity() {
                 when (currentScreen) {
                     AppScreen.Menu -> MenuScreen(
                         nextUnlockedLevel = nextUnlockedLevel,
+                        isDarkTheme = isDarkTheme,
+                        onToggleTheme = {
+                            val next = !isDarkTheme
+                            darkThemeOverride = next
+                            prefs.edit().putBoolean("dark_theme", next).apply()
+                        },
                         onPlayClick = {
                             controller.loadLevel(nextUnlockedLevel)
                             currentScreen = AppScreen.Gameplay(nextUnlockedLevel)

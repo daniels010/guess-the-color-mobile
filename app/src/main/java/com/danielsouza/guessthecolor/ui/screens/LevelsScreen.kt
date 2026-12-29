@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.danielsouza.guessthecolor.core.datalocal.LevelProgressEntity
+import com.danielsouza.guessthecolor.ui.theme.GameTheme
 
 @Composable
 fun LevelsScreen(
@@ -26,6 +27,7 @@ fun LevelsScreen(
     onLevelSelected: (Int) -> Unit,
     onBack: () -> Unit
 ) {
+    val colors = GameTheme.colors
     val maxUnlocked = (progressMap.values
         .filter { it.completed }
         .maxOfOrNull { it.levelNumber } ?: 0) + 1
@@ -35,7 +37,7 @@ fun LevelsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF7F9FC))
+            .background(colors.background)
             .systemBarsPadding()
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
@@ -45,13 +47,13 @@ fun LevelsScreen(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             TextButton(onClick = onBack) {
-                Text("‹ Voltar", fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
+                Text("‹ Voltar", fontWeight = FontWeight.Bold, color = colors.textPrimary)
             }
             Text(
                 text = "Fases (1–$totalLevels)",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFF0F172A)
+                color = colors.textPrimary
             )
         }
 
@@ -69,14 +71,14 @@ fun LevelsScreen(
                 val isCompleted = progress?.completed == true
 
                 Surface(
-                    color = if (isUnlocked) Color.White else Color(0xFFE2E8F0),
+                    color = if (isUnlocked) colors.surface else colors.surfaceVariant,
                     shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .aspectRatio(1f)
                         .clip(RoundedCornerShape(18.dp))
                         .border(
                             width = if (isCompleted) 2.dp else 1.dp,
-                            color = if (isCompleted) Color(0xFF10B981) else Color(0xFFE2E8F0),
+                            color = if (isCompleted) Color(0xFF10B981) else colors.border,
                             shape = RoundedCornerShape(18.dp)
                         )
                         .clickable(enabled = isUnlocked) { onLevelSelected(level) }
@@ -90,7 +92,7 @@ fun LevelsScreen(
                             text = if (isUnlocked) "$level" else "🔒",
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = if (isUnlocked) Color(0xFF0F172A) else Color(0xFF94A3B8)
+                            color = if (isUnlocked) colors.textPrimary else colors.textMuted
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -102,9 +104,9 @@ fun LevelsScreen(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             color = when {
-                                isCompleted -> Color(0xFF059669)
-                                isUnlocked -> Color(0xFF64748B)
-                                else -> Color(0xFF94A3B8)
+                                isCompleted -> Color(0xFF10B981)
+                                isUnlocked -> colors.textSecondary
+                                else -> colors.textMuted
                             }
                         )
                     }
