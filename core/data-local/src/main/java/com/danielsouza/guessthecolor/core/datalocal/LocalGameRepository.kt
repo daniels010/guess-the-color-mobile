@@ -2,7 +2,7 @@ package com.danielsouza.guessthecolor.core.datalocal
 
 import com.danielsouza.guessthecolor.core.domain.contract.RankingRepository
 import com.danielsouza.guessthecolor.core.domain.model.MatchScoreRecord
-
+import android.content.Context
 class LocalGameRepository(
     private val matchScoreDao: MatchScoreDao,
     private val levelProgressDao: LevelProgressDao
@@ -20,6 +20,7 @@ class LocalGameRepository(
                 playedAtEpochMillis = entity.playedAtEpochMillis
             )
         }
+
     }
 
     override suspend fun saveScore(record: MatchScoreRecord) {
@@ -58,5 +59,11 @@ class LocalGameRepository(
                 completed = isCompleted
             )
         )
+    }
+    companion object {
+        fun create(context: Context): LocalGameRepository {
+            val db = GameDatabase.getInstance(context)
+            return LocalGameRepository(db.matchScoreDao(), db.levelProgressDao())
+        }
     }
 }

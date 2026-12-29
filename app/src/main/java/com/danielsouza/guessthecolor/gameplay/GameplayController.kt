@@ -7,6 +7,7 @@ import com.danielsouza.guessthecolor.core.domain.contract.ScoringStrategy
 import com.danielsouza.guessthecolor.core.domain.model.ColorRgb
 import com.danielsouza.guessthecolor.core.domain.model.MixResult
 import com.danielsouza.guessthecolor.core.domain.model.RoundConfig
+import com.danielsouza.guessthecolor.core.domain.contract.RoundResultSink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
 
 sealed interface GameplayPhase {
     data object Selecting : GameplayPhase
@@ -42,7 +44,8 @@ class GameplayController(
     private val mixer: ColorMixingStrategy,
     private val accuracyCalculator: ColorAccuracyStrategy,
     private val scoringStrategy: ScoringStrategy,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val resultSink: RoundResultSink? = null
 ) {
     private val _uiState = MutableStateFlow(GameplayUiState())
     val uiState: StateFlow<GameplayUiState> = _uiState.asStateFlow()
@@ -144,6 +147,9 @@ class GameplayController(
             score = score,
             remainingSeconds = current.remainingSeconds
         )
+        scope.launch {
+            resultSink?.submitResult(round, result)
+        }
 
         _uiState.update { it.copy(phase = GameplayPhase.Mixing(mixedColor), isDragging = false) }
 
