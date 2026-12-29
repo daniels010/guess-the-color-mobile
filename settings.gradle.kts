@@ -26,3 +26,4 @@ rootProject.name = "guessTheColor"
 include(":app")
 include(":core:domain")
 include(":core:engine")
+include(":core:data-local")
