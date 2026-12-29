@@ -130,8 +130,17 @@ class MainActivity : ComponentActivity() {
                     }
 
                     is AppScreen.Gameplay -> {
-                        BackHandler { currentScreen = AppScreen.Menu }
-                        GameplayScreen(controller = controller)
+                        BackHandler {
+                            scope.launch { refreshData() }
+                            currentScreen = AppScreen.Menu
+                        }
+                        GameplayScreen(
+                            controller = controller,
+                            onBackToMenu = {
+                                scope.launch { refreshData() }
+                                currentScreen = AppScreen.Menu
+                            }
+                        )
                     }
                 }
             }

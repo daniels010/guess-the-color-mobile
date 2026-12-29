@@ -39,7 +39,10 @@ private fun ColorRgb.toComposeColor(): Color = Color(r, g, b)
 private fun ColorRgb.isLight(): Boolean = (0.299 * r + 0.587 * g + 0.114 * b) > 170
 
 @Composable
-fun GameplayScreen(controller: GameplayController) {
+fun GameplayScreen(
+    controller: GameplayController,
+    onBackToMenu: () -> Unit
+) {
     val state by controller.uiState.collectAsState()
     val round = state.round ?: return
     val palette = round.modeConfig.palette
@@ -87,8 +90,7 @@ fun GameplayScreen(controller: GameplayController) {
                 remainingSeconds = state.remainingSeconds,
                 timeLimitSeconds = round.modeConfig.timeLimitSeconds,
                 potentialMaxScore = state.potentialMaxScore,
-                onPrevLevel = { controller.loadLevel(round.levelNumber - 1) },
-                onNextLevel = { controller.loadLevel(round.levelNumber + 1) },
+                onBackToMenu = onBackToMenu,
                 onClearTube = { controller.clearTube() }
             )
 
@@ -203,7 +205,8 @@ fun GameplayScreen(controller: GameplayController) {
                 phase = finishedPhase,
                 hasNextLevel = round.levelNumber < state.totalRounds,
                 onRetry = { controller.loadLevel(round.levelNumber) },
-                onNext = { controller.loadLevel(round.levelNumber + 1) }
+                onNext = { controller.loadLevel(round.levelNumber + 1) },
+                onBackToMenu = onBackToMenu
             )
         }
     }
@@ -216,8 +219,7 @@ private fun TopHud(
     remainingSeconds: Int,
     timeLimitSeconds: Int,
     potentialMaxScore: Int,
-    onPrevLevel: () -> Unit,
-    onNextLevel: () -> Unit,
+    onBackToMenu: () -> Unit,
     onClearTube: () -> Unit
 ) {
     Surface(color = Color.White, tonalElevation = 0.dp) {
@@ -233,8 +235,9 @@ private fun TopHud(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    SmallCircleButton("‹", onClick = onBackToMenu)
                     Surface(color = Color(0xFF0F172A), shape = RoundedCornerShape(999.dp)) {
                         Text(
                             text = "FASE $levelNumber / $totalRounds",
@@ -244,8 +247,6 @@ private fun TopHud(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
                     }
-                    SmallCircleButton("‹", onClick = onPrevLevel)
-                    SmallCircleButton("›", onClick = onNextLevel)
                 }
 
                 Row(
@@ -747,7 +748,8 @@ private fun ResultOverlaySheet(
     phase: GameplayPhase.Finished,
     hasNextLevel: Boolean,
     onRetry: () -> Unit,
-    onNext: () -> Unit
+    onNext: () -> Unit,
+    onBackToMenu: () -> Unit
 ) {
     val res = phase.result
     Box(
@@ -915,6 +917,20 @@ private fun ResultOverlaySheet(
                     ) {
                         Text("Próxima Fase", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                TextButton(
+                    onClick = onBackToMenu,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Voltar ao Menu",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        color = Color(0xFF64748B)
+                    )
                 }
             }
         }
