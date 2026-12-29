@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -14,6 +15,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -21,7 +23,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.core.view.WindowCompat
 import com.danielsouza.guessthecolor.core.datalocal.LevelProgressEntity
 import com.danielsouza.guessthecolor.core.datalocal.LocalGameRepository
@@ -42,6 +46,8 @@ import com.danielsouza.guessthecolor.ui.screens.SplashScreen
 import com.danielsouza.guessthecolor.ui.theme.GameTheme
 import com.danielsouza.guessthecolor.ui.theme.GuessTheColorGameTheme
 import kotlinx.coroutines.launch
+import android.os.Build
+import androidx.activity.SystemBarStyle
 
 private sealed interface AppScreen {
     val depth: Int
@@ -55,7 +61,19 @@ private sealed interface AppScreen {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+        }
 
         val repository = LocalGameRepository.create(applicationContext)
         val prefs = getSharedPreferences("game_settings", MODE_PRIVATE)
@@ -70,7 +88,6 @@ class MainActivity : ComponentActivity() {
             val isDarkTheme = darkThemeOverride ?: systemDark
             var showSplash by rememberSaveable { mutableStateOf(true) }
 
-            // Sincroniza cor dos ícones de bateria/relógio do Android (escuros na Splash creme)
             val view = LocalView.current
             SideEffect {
                 val controller = WindowCompat.getInsetsController(window, view)
@@ -131,13 +148,31 @@ class MainActivity : ComponentActivity() {
                     .filter { it.completed }
                     .maxOfOrNull { it.levelNumber } ?: 0) + 1).coerceAtMost(15)
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    // Transição oficial Material 3 Shared Axis X (com fundo do tema para nunca piscar branco)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(GameTheme.colors.background)
+                ) {
+                    // Fundo de tela de linho global (troca suave entre Claro e Escuro)
+                    Crossfade(
+                        targetState = isDarkTheme,
+                        animationSpec = tween(durationMillis = 350),
+                        label = "canvas_theme_bg"
+                    ) { dark ->
+                        Image(
+                            painter = painterResource(
+                                id = if (dark) R.drawable.canvas_dark_bg else R.drawable.splash_linen_bg
+                            ),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    // Transição Material 3 Shared Axis X deslizando sobre o linho fixo
                     AnimatedContent(
                         targetState = currentScreen,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(GameTheme.colors.background),
+                        modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             val goingForward = targetState.depth >= initialState.depth
                             val specSlide = tween<androidx.compose.ui.unit.IntOffset>(

@@ -120,7 +120,6 @@ fun GameplayScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
             .systemBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {

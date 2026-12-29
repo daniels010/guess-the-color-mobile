@@ -31,7 +31,6 @@ fun RankingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.background)
             .systemBarsPadding()
             .padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
