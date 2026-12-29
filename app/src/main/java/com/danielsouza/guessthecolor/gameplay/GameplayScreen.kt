@@ -1,7 +1,25 @@
 package com.danielsouza.guessthecolor.gameplay
 
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +29,11 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,10 +43,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -37,6 +59,24 @@ import kotlin.math.roundToInt
 private fun ColorRgb.toComposeColor(): Color = Color(r, g, b)
 
 private fun ColorRgb.isLight(): Boolean = (0.299 * r + 0.587 * g + 0.114 * b) > 170
+
+private fun performSoftTick(context: Context, isCommit: Boolean = false) {
+    try {
+        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val manager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            manager?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        } ?: return
+
+        val durationMs = if (isCommit) 14L else 8L
+        val amplitude = if (isCommit) 60 else 32 // Bem suave (escala 1..255)
+        vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+    } catch (_: Exception) {
+        // Ignora silenciosamente se o aparelho não suportar controle de amplitude
+    }
+}
 
 @Composable
 fun GameplayScreen(
@@ -84,7 +124,7 @@ fun GameplayScreen(
             .systemBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // 1. TOP HUD
+            // 1. TOP HUD (Material 3 tonal, sem linhas divisórias duras)
             TopHud(
                 levelNumber = round.levelNumber,
                 totalRounds = state.totalRounds,
@@ -95,21 +135,20 @@ fun GameplayScreen(
                 onClearTube = { controller.clearTube() }
             )
 
-            // 2. CENTER STAGE (Target Object + Slender Paint Tube)
+            // 2. CENTER STAGE (Objeto Alvo + Tubinho Esguio Animado)
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                // Target Object
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = "COR ALVO",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.4.sp,
                         color = colors.textMuted
                     )
@@ -118,13 +157,12 @@ fun GameplayScreen(
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = round.title,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.textSecondary
                     )
                 }
 
-                // Status Pill
                 val statusText = when (state.phase) {
                     is GameplayPhase.Selecting -> "Mistura oculta até confirmar"
                     is GameplayPhase.Mixing -> "Misturando cores..."
@@ -132,18 +170,17 @@ fun GameplayScreen(
                 }
                 Surface(
                     color = colors.statusPillBg,
-                    shape = RoundedCornerShape(999.dp)
+                    shape = CircleShape
                 ) {
                     Text(
                         text = statusText,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         color = colors.textSecondary
                     )
                 }
 
-                // Slender Paint Tube (74dp x 176dp)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PaintTube(
                         palette = palette,
@@ -163,14 +200,14 @@ fun GameplayScreen(
                     }
                     Text(
                         text = summaryText,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         color = colors.textSecondary
                     )
                 }
             }
 
-            // 3. BOTTOM 7-COLUMN ALIGNED DOCK
+            // 3. BOTTOM 7-COLUMN ALIGNED DOCK (Material 3 Expressive)
             BottomControlsDock(
                 palette = palette,
                 selectedSwatch = selectedSwatch,
@@ -182,33 +219,57 @@ fun GameplayScreen(
                 onStartDrag = { controller.startDrag() },
                 onUpdateDrag = { controller.updateDragPercent(it) },
                 onCommitDrag = { controller.commitDrag() },
-                onCancelDrag = { controller.cancelDrag() },
                 onConfirmMix = { controller.confirmMix() }
             )
         }
 
-        // FLOATING VERTICAL VOLUME-STYLE SLIDER OVERLAY
-        if (state.isDragging) {
+        // FLOATING VERTICAL VOLUME-STYLE SLIDER (com AnimatedVisibility suave)
+        AnimatedVisibility(
+            visible = state.isDragging,
+            enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.92f, animationSpec = tween(160)),
+            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.92f, animationSpec = tween(140)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 66.dp, bottom = 122.dp)
+        ) {
             VerticalSliderPopup(
                 swatch = selectedSwatch,
-                percent = state.draftPercent,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 68.dp, bottom = 116.dp)
+                percent = state.draftPercent
             )
         }
 
-        // RESULT SHEET OVERLAY
+        // RESULT BOTTOM SHEET (Fundo escurece com fade + Card desliza de baixo com mola)
         val finishedPhase = state.phase as? GameplayPhase.Finished
-        if (finishedPhase != null) {
-            ResultOverlaySheet(
-                targetColor = round.targetColor,
-                phase = finishedPhase,
-                hasNextLevel = round.levelNumber < state.totalRounds,
-                onRetry = { controller.loadLevel(round.levelNumber) },
-                onNext = { controller.loadLevel(round.levelNumber + 1) },
-                onBackToMenu = onBackToMenu
+        AnimatedVisibility(
+            visible = finishedPhase != null,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(180))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.52f))
             )
+        }
+
+        AnimatedVisibility(
+            visible = finishedPhase != null,
+            enter = slideInVertically(
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
+            ) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            if (finishedPhase != null) {
+                ResultOverlaySheet(
+                    targetColor = round.targetColor,
+                    phase = finishedPhase,
+                    hasNextLevel = round.levelNumber < state.totalRounds,
+                    onRetry = { controller.loadLevel(round.levelNumber) },
+                    onNext = { controller.loadLevel(round.levelNumber + 1) },
+                    onBackToMenu = onBackToMenu
+                )
+            }
         }
     }
 }
@@ -224,133 +285,146 @@ private fun TopHud(
     onClearTube: () -> Unit
 ) {
     val colors = GameTheme.colors
-    Surface(color = colors.surface, tonalElevation = 0.dp) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+    val targetProgress = (remainingSeconds.toFloat() / timeLimitSeconds.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = tween(durationMillis = 900, easing = LinearEasing),
+        label = "timer_progress"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SmallCircleButton("‹", onClick = onBackToMenu)
-                    Surface(color = colors.primaryAction, shape = RoundedCornerShape(999.dp)) {
-                        Text(
-                            text = "FASE $levelNumber / $totalRounds",
-                            color = colors.onPrimaryAction,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("PTS MÁX", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
-                        Text(
-                            text = "%,d".format(potentialMaxScore).replace(',', '.'),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.textPrimary
-                        )
-                    }
-                    SmallCircleButton("↺", onClick = onClearTube)
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                val progress = (remainingSeconds.toFloat() / timeLimitSeconds.coerceAtLeast(1)).coerceIn(0f, 1f)
-                val barColor = when {
-                    remainingSeconds <= 5 -> Color(0xFFEF4444)
-                    remainingSeconds <= 15 -> Color(0xFFF59E0B)
-                    else -> Color(0xFF10B981)
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(colors.surfaceVariant)
+                FilledTonalIconButton(
+                    onClick = onBackToMenu,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colors.surfaceVariant,
+                        contentColor = colors.textPrimary
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier.size(38.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(progress)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(barColor)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Voltar ao menu",
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Text(
-                    text = "${remainingSeconds}s",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = colors.textPrimary,
-                    modifier = Modifier.width(30.dp),
-                    textAlign = TextAlign.End
-                )
+
+                Surface(color = colors.primaryAction, shape = CircleShape) {
+                    Text(
+                        text = "Fase $levelNumber / $totalRounds",
+                        color = colors.onPrimaryAction,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("PTS MÁX", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = colors.textMuted)
+                    Text(
+                        text = "%,d".format(potentialMaxScore).replace(',', '.'),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
+                }
+                FilledTonalIconButton(
+                    onClick = onClearTube,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = colors.surfaceVariant,
+                        contentColor = colors.textPrimary
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Limpar tubinho",
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
-    }
-    HorizontalDivider(color = colors.border)
-}
 
-@Composable
-private fun SmallCircleButton(label: String, onClick: () -> Unit) {
-    val colors = GameTheme.colors
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(CircleShape)
-            .background(colors.surfaceVariant)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(text = label, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        Spacer(Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val barColor = when {
+                remainingSeconds <= 5 -> Color(0xFFEF4444)
+                remainingSeconds <= 15 -> Color(0xFFF59E0B)
+                else -> Color(0xFF10B981)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(8.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceVariant)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(animatedProgress)
+                        .clip(CircleShape)
+                        .background(barColor)
+                )
+            }
+            Text(
+                text = "${remainingSeconds}s",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+                modifier = Modifier.width(34.dp),
+                textAlign = TextAlign.End
+            )
+        }
     }
 }
 
 @Composable
 private fun TargetShapeBox(shape: TargetShape, color: Color) {
-    val colors = GameTheme.colors
     Box(modifier = Modifier.size(120.dp), contentAlignment = Alignment.Center) {
         when (shape) {
             TargetShape.SQUIRCLE -> Box(
                 Modifier
                     .size(116.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .clip(RoundedCornerShape(30.dp))
                     .background(color)
-                    .border(1.dp, colors.border, RoundedCornerShape(28.dp))
             )
             TargetShape.CIRCLE -> Box(
                 Modifier
                     .size(116.dp)
                     .clip(CircleShape)
                     .background(color)
-                    .border(1.dp, colors.border, CircleShape)
             )
             TargetShape.DIAMOND -> Box(
                 Modifier
                     .size(86.dp)
                     .rotate(45f)
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(color)
-                    .border(1.dp, colors.border, RoundedCornerShape(16.dp))
             )
             TargetShape.HEXAGON -> Canvas(Modifier.size(118.dp)) {
                 val w = size.width
@@ -380,18 +454,28 @@ private fun PaintTube(
     val colors = GameTheme.colors
     val tubeShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 37.dp, bottomEnd = 37.dp)
     val totalSum = entries.values.sum()
+    val active = palette.filter { (entries[it.id] ?: 0) > 0 }
+
+    val targetFill = when {
+        phase is GameplayPhase.Mixing || phase is GameplayPhase.Finished -> 0.82f
+        totalSum == 0 -> 0f
+        else -> ((totalSum.toFloat() / (active.size * 100f)) * 0.75f + 0.20f).coerceIn(0.30f, 0.92f)
+    }
+    val animatedFill by animateFloatAsState(
+        targetValue = targetFill,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+        label = "tube_fill"
+    )
 
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        // Flared Tube Lip
         Box(
             modifier = Modifier
                 .width(88.dp)
                 .height(7.dp)
-                .clip(RoundedCornerShape(999.dp))
+                .clip(CircleShape)
                 .background(colors.tubeOutline)
         )
 
-        // Tube Body (74dp x 176dp)
         Box(
             modifier = Modifier
                 .offset(y = (-2).dp)
@@ -407,7 +491,7 @@ private fun PaintTube(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .fillMaxHeight(0.82f)
+                            .fillMaxHeight(animatedFill)
                             .background(phase.previewMixedColor.toComposeColor())
                     )
                 }
@@ -416,7 +500,7 @@ private fun PaintTube(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .fillMaxHeight(0.82f)
+                            .fillMaxHeight(animatedFill)
                             .background(phase.result.mixedColor.toComposeColor())
                     )
                 }
@@ -432,14 +516,11 @@ private fun PaintTube(
                             modifier = Modifier.align(Alignment.Center)
                         )
                     } else {
-                        val active = palette.filter { (entries[it.id] ?: 0) > 0 }
-                        val fillFraction = ((totalSum.toFloat() / (active.size * 100f)) * 0.75f + 0.20f)
-                            .coerceIn(0.30f, 0.92f)
                         Column(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .fillMaxHeight(fillFraction)
+                                .fillMaxHeight(animatedFill.coerceAtLeast(0.01f))
                         ) {
                             active.reversed().forEach { swatch ->
                                 val pct = entries[swatch.id] ?: 0
@@ -451,11 +532,11 @@ private fun PaintTube(
                                         .background(swatch.color.toComposeColor()),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (weight * fillFraction >= 0.13f) {
+                                    if (weight * animatedFill >= 0.13f) {
                                         Text(
                                             text = "$pct%",
                                             fontSize = 10.sp,
-                                            fontWeight = FontWeight.ExtraBold,
+                                            fontWeight = FontWeight.Bold,
                                             color = if (swatch.color.isLight()) Color(0xFF1A1C1E) else Color.White
                                         )
                                     }
@@ -466,7 +547,6 @@ private fun PaintTube(
                 }
             }
 
-            // Graduation ticks on right inner wall
             val tickColor = colors.tubeOutline.copy(alpha = 0.28f)
             Column(
                 modifier = Modifier
@@ -496,23 +576,24 @@ private fun BottomControlsDock(
     onStartDrag: () -> Unit,
     onUpdateDrag: (Int) -> Unit,
     onCommitDrag: () -> Unit,
-    onCancelDrag: () -> Unit,
     onConfirmMix: () -> Unit
 ) {
     val colors = GameTheme.colors
-    val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val density = LocalDensity.current
     val fullRangePx = with(density) { 200.dp.toPx() }
 
     val committed = entries[selectedSwatch.id] ?: 0
     val shownPercent = if (isDragging) draftPercent else committed
 
-    HorizontalDivider(color = colors.border)
-    Surface(color = colors.surface, shadowElevation = 0.dp) {
+    Surface(
+        color = colors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -520,21 +601,20 @@ private fun BottomControlsDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Selecionada: ${selectedSwatch.name} ($shownPercent%)",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = "${selectedSwatch.name} · $shownPercent%",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary
                 )
                 Text(
-                    text = "Segure e arraste ↑↓ (1%)",
+                    text = "Segure e arraste ↑↓",
                     fontSize = 11.sp,
                     color = colors.textMuted
                 )
             }
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
 
-            // Unified 7-Column Aligned Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top,
@@ -543,6 +623,12 @@ private fun BottomControlsDock(
                 palette.forEach { swatch ->
                     val pct = entries[swatch.id] ?: 0
                     val isSelected = swatch.id == selectedSwatch.id
+                    val animatedSize by animateDpAsState(
+                        targetValue = if (isSelected) 42.dp else 36.dp,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                        label = "swatch_size"
+                    )
+
                     Column(
                         modifier = Modifier.weight(1f),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -554,7 +640,7 @@ private fun BottomControlsDock(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(if (isSelected) 42.dp else 36.dp)
+                                    .size(animatedSize)
                                     .clip(CircleShape)
                                     .then(
                                         if (isSelected) Modifier.border(2.5.dp, colors.primaryAction, CircleShape).padding(3.dp)
@@ -569,32 +655,29 @@ private fun BottomControlsDock(
                         Box(
                             modifier = Modifier
                                 .height(18.dp)
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(CircleShape)
                                 .background(if (pct > 0) colors.primaryAction else Color.Transparent)
-                                .padding(horizontal = 5.dp),
+                                .padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = "$pct%",
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 color = if (pct > 0) colors.onPrimaryAction else colors.textMuted
                             )
                         }
                     }
                 }
 
-                // Vertical Divider
                 Box(
-                    modifier = Modifier
-                        .width(8.dp)
-                        .height(44.dp),
+                    modifier = Modifier.width(8.dp).height(44.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(Modifier.width(1.dp).height(32.dp).background(colors.border))
+                    Box(Modifier.width(1.dp).height(28.dp).background(colors.border))
                 }
 
-                // Slot 6: Vertical Dosage Slider Trigger
+                // Slot 6: Dosar (Vertical Slider com vibração suave de 5 em 5%)
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -604,9 +687,9 @@ private fun BottomControlsDock(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(13.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(selectedSwatch.color.toComposeColor())
-                            .border(1.dp, colors.border, RoundedCornerShape(13.dp))
+                            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
                             .pointerInput(selectedSwatch.id) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -620,7 +703,7 @@ private fun BottomControlsDock(
                                         val change = event.changes.firstOrNull() ?: break
                                         if (!change.pressed) {
                                             onCommitDrag()
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            performSoftTick(context, isCommit = true)
                                             break
                                         }
                                         val deltaY = startY - change.position.y
@@ -630,7 +713,7 @@ private fun BottomControlsDock(
                                         val step = nextPct / 5
                                         if (step != lastHapticStep || nextPct == 0 || nextPct == 100) {
                                             lastHapticStep = step
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            performSoftTick(context, isCommit = false)
                                         }
                                         change.consume()
                                     }
@@ -640,41 +723,53 @@ private fun BottomControlsDock(
                     ) {
                         val fg = if (selectedSwatch.color.isLight()) Color(0xFF0F172A) else Color.White
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("▲", fontSize = 9.sp, color = fg, lineHeight = 9.sp)
-                            Text("$shownPercent%", fontSize = 10.sp, fontWeight = FontWeight.ExtraBold, color = fg)
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                contentDescription = "Arrastar para cima",
+                                tint = fg,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "$shownPercent%",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = fg,
+                                lineHeight = 10.sp
+                            )
                         }
                     }
                     Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) {
-                        Text("DOSAR", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = colors.textSecondary)
+                        Text("DOSAR", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
                     }
                 }
 
-                // Slot 7: Confirm / Mix Button
+                // Slot 7: Confirmar / Mix
                 Column(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(13.dp))
-                            .background(if (canConfirm) colors.primaryAction else colors.surfaceVariant)
-                            .clickable(enabled = canConfirm, onClick = onConfirmMix),
-                        contentAlignment = Alignment.Center
+                    Surface(
+                        onClick = onConfirmMix,
+                        enabled = canConfirm,
+                        color = if (canConfirm) colors.primaryAction else colors.surfaceVariant,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.size(44.dp)
                     ) {
-                        Text(
-                            text = "✓",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (canConfirm) colors.onPrimaryAction else colors.textMuted
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Misturar",
+                                tint = if (canConfirm) colors.onPrimaryAction else colors.textMuted,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                     Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) {
                         Text(
                             text = "MIX",
                             fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             color = if (canConfirm) colors.textPrimary else colors.textMuted
                         )
                     }
@@ -698,11 +793,11 @@ private fun VerticalSliderPopup(
     ) {
         Surface(
             color = colors.primaryAction,
-            shape = RoundedCornerShape(14.dp),
-            shadowElevation = 8.dp
+            shape = CircleShape,
+            shadowElevation = 6.dp
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -717,19 +812,18 @@ private fun VerticalSliderPopup(
                     text = "$percent%",
                     color = colors.onPrimaryAction,
                     fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
 
         Surface(
             color = colors.surface,
-            shape = RoundedCornerShape(26.dp),
-            shadowElevation = 10.dp,
+            shape = CircleShape,
+            shadowElevation = 8.dp,
             modifier = Modifier
                 .width(50.dp)
                 .height(210.dp)
-                .border(2.dp, colors.border, RoundedCornerShape(26.dp))
         ) {
             Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                 Box(
@@ -737,7 +831,7 @@ private fun VerticalSliderPopup(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .fillMaxHeight(percent / 100f)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(CircleShape)
                         .background(if (swatch.id == "white") Color(0xFFCBD5E1) else swatch.color.toComposeColor())
                 )
             }
@@ -756,186 +850,176 @@ private fun ResultOverlaySheet(
 ) {
     val colors = GameTheme.colors
     val res = phase.result
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f)),
-        contentAlignment = Alignment.BottomCenter
+
+    Surface(
+        color = colors.surface,
+        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Surface(
-            color = colors.surface,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Surface(
-                            color = if (res.passed) Color(0xFFD1FAE5) else Color(0xFFFFE4E6),
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Text(
-                                text = when {
-                                    res.passed -> "APROVADO (≥ 70%)"
-                                    phase.timedOutEmpty -> "TEMPO ESGOTADO"
-                                    else -> "ABAIXO DE 70%"
-                                },
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (res.passed) Color(0xFF065F46) else Color(0xFF9F1239),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
+        Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 26.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Surface(
+                        color = if (res.passed) Color(0x2210B981) else Color(0x22EF4444),
+                        shape = CircleShape
+                    ) {
                         Text(
                             text = when {
-                                res.passed && res.accuracyPercent >= 95.0 -> "Mistura Perfeita!"
-                                res.passed -> "Fase Concluída!"
-                                phase.timedOutEmpty -> "Tubinho Vazio!"
-                                else -> "Quase lá!"
-                            },
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.textPrimary
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("PRECISÃO", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.textMuted)
-                        Text(
-                            text = "${"%.1f".format(res.accuracyPercent)}%",
-                            fontSize = 28.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = colors.textPrimary
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                // Side-by-side Flat Color Comparison
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(92.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(targetColor.toComposeColor())
-                            .padding(10.dp),
-                        contentAlignment = Alignment.BottomStart
-                    ) {
-                        Text(
-                            text = "COR ALVO",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (targetColor.isLight()) Color(0xFF0F172A) else Color.White
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(res.mixedColor.toComposeColor())
-                            .padding(10.dp),
-                        contentAlignment = Alignment.BottomEnd
-                    ) {
-                        Text(
-                            text = "SUA MISTURA",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (res.mixedColor.isLight()) Color(0xFF0F172A) else Color.White
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Surface(
-                    color = colors.surfaceVariant,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Pontuação Final", fontSize = 12.sp, color = colors.textSecondary)
-                            Text(
-                                text = "${"%,d".format(res.score).replace(',', '.')} pts",
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = colors.textPrimary
-                            )
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (res.passed) {
-                                "Precisão ${"%.1f".format(res.accuracyPercent)}% × Bônus de tempo (${res.remainingSeconds}s restantes)"
-                            } else {
-                                "Chegue a pelo menos 70% de precisão para avançar."
+                                res.passed -> "Aprovado · ≥ 70%"
+                                phase.timedOutEmpty -> "Tempo esgotado"
+                                else -> "Abaixo de 70%"
                             },
                             fontSize = 11.sp,
-                            color = colors.textSecondary
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (res.passed) Color(0xFF10B981) else Color(0xFFEF4444),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
                         )
                     }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = when {
+                            res.passed && res.accuracyPercent >= 95.0 -> "Mistura Perfeita!"
+                            res.passed -> "Fase Concluída!"
+                            phase.timedOutEmpty -> "Tubinho Vazio!"
+                            else -> "Quase lá!"
+                        },
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
                 }
-
-                Spacer(Modifier.height(18.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = onRetry,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.surfaceVariant,
-                            contentColor = colors.textPrimary
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Text("Tentar Novamente", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
-                    Button(
-                        onClick = onNext,
-                        enabled = res.passed && hasNextLevel,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = colors.primaryAction,
-                            contentColor = colors.onPrimaryAction
-                        ),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.weight(1f).height(48.dp)
-                    ) {
-                        Text("Próxima Fase", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                    }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("PRECISÃO", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = colors.textMuted)
+                    Text(
+                        text = "${"%.1f".format(res.accuracyPercent)}%",
+                        fontSize = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary
+                    )
                 }
+            }
 
-                Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(18.dp))
 
-                TextButton(
-                    onClick = onBackToMenu,
-                    modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(96.dp)
+                    .clip(RoundedCornerShape(22.dp))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(targetColor.toComposeColor())
+                        .padding(12.dp),
+                    contentAlignment = Alignment.BottomStart
                 ) {
                     Text(
-                        text = "Voltar ao Menu",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
+                        text = "COR ALVO",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (targetColor.isLight()) Color(0xFF0F172A) else Color.White
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(res.mixedColor.toComposeColor())
+                        .padding(12.dp),
+                    contentAlignment = Alignment.BottomEnd
+                ) {
+                    Text(
+                        text = "SUA MISTURA",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (res.mixedColor.isLight()) Color(0xFF0F172A) else Color.White
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Surface(
+                color = colors.surfaceVariant,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Pontuação Final", fontSize = 13.sp, color = colors.textSecondary)
+                        Text(
+                            text = "${"%,d".format(res.score).replace(',', '.')} pts",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (res.passed) {
+                            "Precisão ${"%.1f".format(res.accuracyPercent)}% × Bônus de tempo (${res.remainingSeconds}s restantes)"
+                        } else {
+                            "Chegue a pelo menos 70% de precisão para avançar."
+                        },
+                        fontSize = 12.sp,
                         color = colors.textSecondary
                     )
                 }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FilledTonalButton(
+                    onClick = onRetry,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.surfaceVariant,
+                        contentColor = colors.textPrimary
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) {
+                    Text("Tentar de novo", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+                Button(
+                    onClick = onNext,
+                    enabled = res.passed && hasNextLevel,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primaryAction,
+                        contentColor = colors.onPrimaryAction
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier.weight(1f).height(50.dp)
+                ) {
+                    Text("Próxima Fase", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            TextButton(
+                onClick = onBackToMenu,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Voltar ao Menu",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    color = colors.textSecondary
+                )
             }
         }
     }
