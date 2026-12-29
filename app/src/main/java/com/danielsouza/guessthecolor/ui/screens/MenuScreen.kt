@@ -1,11 +1,15 @@
 package com.danielsouza.guessthecolor.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,53 +41,69 @@ fun MenuScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Topo com botão de alternar Claro / Escuro
+        // Topo: chip tonal limpo para alternar tema (sem borda dura)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End
         ) {
-            Surface(
-                color = colors.surface,
-                shape = RoundedCornerShape(999.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .border(1.dp, colors.border, RoundedCornerShape(999.dp))
-                    .clickable(onClick = onToggleTheme)
+            FilledTonalButton(
+                onClick = onToggleTheme,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = colors.surfaceVariant,
+                    contentColor = colors.textPrimary
+                ),
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
             ) {
+                Icon(
+                    imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    contentDescription = "Alternar tema",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (isDarkTheme) "☀️ Modo Claro" else "🌙 Modo Escuro",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    text = if (isDarkTheme) "Claro" else "Escuro",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
 
-        // Identidade visual com as 3 primárias flat
+        // Hero central: emblema das cores puras Material + tipografia expressiva
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFE53935)))
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFFFDD835)))
-                Box(Modifier.size(28.dp).clip(CircleShape).background(Color(0xFF1E88E5)))
+            Surface(
+                color = colors.surface,
+                shape = RoundedCornerShape(28.dp),
+                modifier = Modifier.padding(bottom = 22.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0xFFE53935)))
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0xFFFDD835)))
+                    Box(Modifier.size(26.dp).clip(CircleShape).background(Color(0xFF1E88E5)))
+                }
             }
-            Spacer(Modifier.height(18.dp))
+
             Text(
                 text = "Guess The Color",
-                fontSize = 30.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = 34.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.5).sp,
                 color = colors.textPrimary
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
-                text = "Misture as tintas e acerte o tom",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                text = "Misture as tintas e acerte o tom exato",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Normal,
                 color = colors.textSecondary
             )
         }
 
-        // Botões principais
+        // Botões pílula Material 3 Expressive com ícones vetoriais
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -94,48 +114,67 @@ fun MenuScreen(
                     containerColor = colors.primaryAction,
                     contentColor = colors.onPrimaryAction
                 ),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().height(54.dp)
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(58.dp)
             ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Jogar (Fase $nextUnlockedLevel)",
+                    text = "Jogar · Fase $nextUnlockedLevel",
                     fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.SemiBold
                 )
             }
-            FilledTonalButton(
-                onClick = onLevelsClick,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = colors.surface,
-                    contentColor = colors.textPrimary
-                ),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .border(1.dp, colors.border, RoundedCornerShape(16.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("Selecionar Fase", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            }
-            FilledTonalButton(
-                onClick = onRankingClick,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = colors.surface,
-                    contentColor = colors.textPrimary
-                ),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .border(1.dp, colors.border, RoundedCornerShape(16.dp))
-            ) {
-                Text("Ranking Geral", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                FilledTonalButton(
+                    onClick = onLevelsClick,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.surface,
+                        contentColor = colors.textPrimary
+                    ),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.weight(1f).height(56.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GridView,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Fases", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
+
+                FilledTonalButton(
+                    onClick = onRankingClick,
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = colors.surface,
+                        contentColor = colors.textPrimary
+                    ),
+                    shape = RoundedCornerShape(22.dp),
+                    modifier = Modifier.weight(1f).height(56.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EmojiEvents,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Ranking", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
         Text(
-            text = "MVP v1.0 · Offline",
-            fontSize = 11.sp,
+            text = "v1.0 · Modo Clássico",
+            fontSize = 12.sp,
             color = colors.textMuted
         )
     }

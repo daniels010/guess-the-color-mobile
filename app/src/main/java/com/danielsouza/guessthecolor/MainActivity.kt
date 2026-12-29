@@ -5,8 +5,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import com.danielsouza.guessthecolor.ui.theme.GameTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import com.danielsouza.guessthecolor.core.datalocal.LevelProgressEntity
 import com.danielsouza.guessthecolor.core.datalocal.LocalGameRepository
 import com.danielsouza.guessthecolor.core.domain.contract.RoundResultSink
@@ -26,10 +40,12 @@ import com.danielsouza.guessthecolor.ui.theme.GuessTheColorGameTheme
 import kotlinx.coroutines.launch
 
 private sealed interface AppScreen {
-    data object Menu : AppScreen
-    data object Levels : AppScreen
-    data object Ranking : AppScreen
-    data class Gameplay(val levelNumber: Int) : AppScreen
+    val depth: Int
+
+    data object Menu : AppScreen { override val depth = 0 }
+    data object Levels : AppScreen { override val depth = 1 }
+    data object Ranking : AppScreen { override val depth = 1 }
+    data class Gameplay(val levelNumber: Int) : AppScreen { override val depth = 2 }
 }
 
 class MainActivity : ComponentActivity() {
@@ -48,6 +64,14 @@ class MainActivity : ComponentActivity() {
                 )
             }
             val isDarkTheme = darkThemeOverride ?: systemDark
+
+            // Sincroniza cor dos ícones de bateria/relógio do Android com o tema atual
+            val view = LocalView.current
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, view)
+                controller.isAppearanceLightStatusBars = !isDarkTheme
+                controller.isAppearanceLightNavigationBars = !isDarkTheme
+            }
 
             GuessTheColorGameTheme(darkTheme = isDarkTheme) {
                 val scope = rememberCoroutineScope()
@@ -101,62 +125,85 @@ class MainActivity : ComponentActivity() {
                     .filter { it.completed }
                     .maxOfOrNull { it.levelNumber } ?: 0) + 1).coerceAtMost(15)
 
-                when (currentScreen) {
-                    AppScreen.Menu -> MenuScreen(
-                        nextUnlockedLevel = nextUnlockedLevel,
-                        isDarkTheme = isDarkTheme,
-                        onToggleTheme = {
-                            val next = !isDarkTheme
-                            darkThemeOverride = next
-                            prefs.edit().putBoolean("dark_theme", next).apply()
-                        },
-                        onPlayClick = {
-                            controller.loadLevel(nextUnlockedLevel)
-                            currentScreen = AppScreen.Gameplay(nextUnlockedLevel)
-                        },
-                        onLevelsClick = {
-                            scope.launch { refreshData() }
-                            currentScreen = AppScreen.Levels
-                        },
-                        onRankingClick = {
-                            scope.launch { refreshData() }
-                            currentScreen = AppScreen.Ranking
+                // Transição oficial Material 3 Shared Axis X (com fundo do tema para nunca piscar branco)
+                AnimatedContent(
+                    targetState = currentScreen,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(GameTheme.colors.background),
+                    transitionSpec = {
+                        val goingForward = targetState.depth >= initialState.depth
+                        val specSlide = tween<androidx.compose.ui.unit.IntOffset>(
+                            durationMillis = 300,
+                            easing = FastOutSlowInEasing
+                        )
+                        if (goingForward) {
+                            (slideInHorizontally(specSlide) { it / 6 } + fadeIn(tween(240)))
+                                .togetherWith(slideOutHorizontally(specSlide) { -it / 6 } + fadeOut(tween(180)))
+                        } else {
+                            (slideInHorizontally(specSlide) { -it / 6 } + fadeIn(tween(240)))
+                                .togetherWith(slideOutHorizontally(specSlide) { it / 6 } + fadeOut(tween(180)))
                         }
-                    )
-
-                    AppScreen.Levels -> {
-                        BackHandler { currentScreen = AppScreen.Menu }
-                        LevelsScreen(
-                            totalLevels = 15,
-                            progressMap = progressMap,
-                            onLevelSelected = { level ->
-                                controller.loadLevel(level)
-                                currentScreen = AppScreen.Gameplay(level)
+                    },
+                    label = "screen_transition"
+                ) { screen ->
+                    when (screen) {
+                        AppScreen.Menu -> MenuScreen(
+                            nextUnlockedLevel = nextUnlockedLevel,
+                            isDarkTheme = isDarkTheme,
+                            onToggleTheme = {
+                                val next = !isDarkTheme
+                                darkThemeOverride = next
+                                prefs.edit().putBoolean("dark_theme", next).apply()
                             },
-                            onBack = { currentScreen = AppScreen.Menu }
+                            onPlayClick = {
+                                controller.loadLevel(nextUnlockedLevel)
+                                currentScreen = AppScreen.Gameplay(nextUnlockedLevel)
+                            },
+                            onLevelsClick = {
+                                scope.launch { refreshData() }
+                                currentScreen = AppScreen.Levels
+                            },
+                            onRankingClick = {
+                                scope.launch { refreshData() }
+                                currentScreen = AppScreen.Ranking
+                            }
                         )
-                    }
 
-                    AppScreen.Ranking -> {
-                        BackHandler { currentScreen = AppScreen.Menu }
-                        RankingScreen(
-                            scores = topScores,
-                            onBack = { currentScreen = AppScreen.Menu }
-                        )
-                    }
-
-                    is AppScreen.Gameplay -> {
-                        BackHandler {
-                            scope.launch { refreshData() }
-                            currentScreen = AppScreen.Menu
+                        AppScreen.Levels -> {
+                            BackHandler { currentScreen = AppScreen.Menu }
+                            LevelsScreen(
+                                totalLevels = 15,
+                                progressMap = progressMap,
+                                onLevelSelected = { level ->
+                                    controller.loadLevel(level)
+                                    currentScreen = AppScreen.Gameplay(level)
+                                },
+                                onBack = { currentScreen = AppScreen.Menu }
+                            )
                         }
-                        GameplayScreen(
-                            controller = controller,
-                            onBackToMenu = {
+
+                        AppScreen.Ranking -> {
+                            BackHandler { currentScreen = AppScreen.Menu }
+                            RankingScreen(
+                                scores = topScores,
+                                onBack = { currentScreen = AppScreen.Menu }
+                            )
+                        }
+
+                        is AppScreen.Gameplay -> {
+                            BackHandler {
                                 scope.launch { refreshData() }
                                 currentScreen = AppScreen.Menu
                             }
-                        )
+                            GameplayScreen(
+                                controller = controller,
+                                onBackToMenu = {
+                                    scope.launch { refreshData() }
+                                    currentScreen = AppScreen.Menu
+                                }
+                            )
+                        }
                     }
                 }
             }
