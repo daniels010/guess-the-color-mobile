@@ -26,36 +26,36 @@ data class GameColorTokens(
     val statusPillBg: Color
 )
 
-// Paleta Clara: estúdio neutro (não altera percepção das cores)
+// Paleta Clara: Ateliê de Linho & Papel de Algodão (tons quentes e neutros)
 val LightGameColors = GameColorTokens(
-    background = Color(0xFFF7F9FC),
-    surface = Color(0xFFFFFFFF),
-    surfaceVariant = Color(0xFFF1F5F9),
-    primaryAction = Color(0xFF0F172A),
-    onPrimaryAction = Color(0xFFFFFFFF),
-    textPrimary = Color(0xFF0F172A),
-    textSecondary = Color(0xFF475569),
-    textMuted = Color(0xFF94A3B8),
-    border = Color(0xFFE2E8F0),
-    tubeOutline = Color(0xFF2D3138),
-    tubeBackground = Color(0xFFFFFFFF),
-    statusPillBg = Color(0xFFE2E8F0)
+    background = Color(0xFFF1EDE3),
+    surface = Color(0xE8FAF6EE),        // Papel de algodão levemente translúcido sobre o linho
+    surfaceVariant = Color(0xDCE8E1D3), // Papel linho mais denso
+    primaryAction = Color(0xFF1F1D1A),  // Tinta nanquim profunda
+    onPrimaryAction = Color(0xFFFAF6EE),
+    textPrimary = Color(0xFF1F1D1A),
+    textSecondary = Color(0xFF5C564C),
+    textMuted = Color(0xFF8C8477),
+    border = Color(0xFFD4CBB9),         // Traço fino de borda de papel
+    tubeOutline = Color(0xFF2D2A26),
+    tubeBackground = Color(0xFFFAF7F1),
+    statusPillBg = Color(0xFFE5DEC9)
 )
 
-// Paleta Escura: grafite neutro de estúdio (zero puxado azulado/roxo)
+// Paleta Escura: Tela Carvão OLED & Papel Creme
 val DarkGameColors = GameColorTokens(
-    background = Color(0xFF121316),
-    surface = Color(0xFF1C1E24),
-    surfaceVariant = Color(0xFF262932),
-    primaryAction = Color(0xFFF4F6FA),
-    onPrimaryAction = Color(0xFF121316),
-    textPrimary = Color(0xFFF4F6FA),
-    textSecondary = Color(0xFFB4BAC8),
-    textMuted = Color(0xFF7B8294),
-    border = Color(0xFF2E323E),
-    tubeOutline = Color(0xFFDCE1EC),
-    tubeBackground = Color(0xFF181A20),
-    statusPillBg = Color(0xFF262932)
+    background = Color(0xFF0E0E10),
+    surface = Color(0xDF191817),        // Carvão translúcido deixando a trama do linho aparecer
+    surfaceVariant = Color(0xD9252422),
+    primaryAction = Color(0xFFF2EDE2),  // Papel creme quente com alto contraste no OLED
+    onPrimaryAction = Color(0xFF141312),
+    textPrimary = Color(0xFFF2EDE2),
+    textSecondary = Color(0xFFB3ACA0),
+    textMuted = Color(0xFF7A746A),
+    border = Color(0xFF33312E),         // Traço delicado de giz escuro
+    tubeOutline = Color(0xFFE5DFD3),
+    tubeBackground = Color(0xFF141312),
+    statusPillBg = Color(0xFF252422)
 )
 
 val LocalGameColors = staticCompositionLocalOf { LightGameColors }

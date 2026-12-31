@@ -7,9 +7,9 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.spring
@@ -18,31 +18,66 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -53,8 +88,17 @@ import androidx.compose.ui.unit.sp
 import com.danielsouza.guessthecolor.core.domain.model.ColorRgb
 import com.danielsouza.guessthecolor.core.domain.model.ColorSwatch
 import com.danielsouza.guessthecolor.core.domain.model.TargetShape
+import com.danielsouza.guessthecolor.ui.components.AtelierFrameBox
+import com.danielsouza.guessthecolor.ui.screens.GalleryBrassHeaderPlaque
 import com.danielsouza.guessthecolor.ui.theme.GameTheme
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.zIndex
 
 private fun ColorRgb.toComposeColor(): Color = Color(r, g, b)
 
@@ -70,11 +114,17 @@ private fun performSoftTick(context: Context, isCommit: Boolean = false) {
             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         } ?: return
 
-        val durationMs = if (isCommit) 14L else 8L
-        val amplitude = if (isCommit) 60 else 32 // Bem suave (escala 1..255)
+        if (!vibrator.hasVibrator()) return
+
+        val durationMs = if (isCommit) 24L else 15L
+        val amplitude = if (vibrator.hasAmplitudeControl()) {
+            if (isCommit) 150 else 95
+        } else {
+            VibrationEffect.DEFAULT_AMPLITUDE
+        }
         vibrator.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
     } catch (_: Exception) {
-        // Ignora silenciosamente se o aparelho não suportar controle de amplitude
+        // Ignora silenciosamente se o aparelho não suportar vibração
     }
 }
 
@@ -84,13 +134,24 @@ fun GameplayScreen(
     onBackToMenu: () -> Unit
 ) {
     val colors = GameTheme.colors
+    val isDarkTheme = colors.background.luminance() < 0.5f
     val state by controller.uiState.collectAsState()
     val round = state.round ?: return
     val palette = round.modeConfig.palette
-    val selectedSwatch = palette.firstOrNull { it.id == state.selectedSwatchId } ?: palette.first()
+
+    val plaqueNumColor = if (isDarkTheme) Color(0xFFEDD59B) else Color(0xFF6E5118)
+    val plaquePctColor = if (isDarkTheme) Color(0xFFD4B161) else Color(0xFFAE822B)
+    val surfacePillBg = if (isDarkTheme) Color(0xE6191817) else Color(0xEEFAF6EE)
+
+    // Estado local de arraste: lido apenas via lambda dentro do Canvas do tubo e do dock (zero recomposição da moldura!)
+    var liveDragSwatchId by remember { mutableStateOf<String?>(null) }
+    var liveDragFloat by remember { mutableFloatStateOf(0f) }
+    var liveDragInt by remember { mutableIntStateOf(0) }
 
     val shakeOffset = remember { Animatable(0f) }
     val shakeRotation = remember { Animatable(0f) }
+    val capBumpOffset = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(state.phase) {
         if (state.phase is GameplayPhase.Mixing) {
@@ -117,127 +178,254 @@ fun GameplayScreen(
         }
     }
 
+    fun triggerCapBump() {
+        scope.launch {
+            capBumpOffset.snapTo(0f)
+            capBumpOffset.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 220
+                    -6f at 55; 6f at 110; -3f at 165; 0f at 220
+                }
+            )
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .systemBarsPadding()
+            .drawBehind {
+                // Iluminação de teto da galeria (idêntica ao Menu, Fases e Ranking)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            if (isDarkTheme) Color(0x1AFFE8B4) else Color(0x38FFF7E0),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.16f),
+                        radius = size.width * 0.95f
+                    )
+                )
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = if (isDarkTheme) 0.08f else 0.03f),
+                            Color.Transparent,
+                            Color.Black.copy(alpha = if (isDarkTheme) 0.30f else 0.13f)
+                        )
+                    )
+                )
+            }
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 1. TOP HUD (Material 3 tonal, sem linhas divisórias duras)
-            TopHud(
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            // 1. TOP HUD (Plaquinha de Latão centralizada + Cronômetro + Barra de Tempo)
+            AtelierTopHud(
                 levelNumber = round.levelNumber,
-                totalRounds = state.totalRounds,
                 remainingSeconds = state.remainingSeconds,
                 timeLimitSeconds = round.modeConfig.timeLimitSeconds,
                 potentialMaxScore = state.potentialMaxScore,
-                onBackToMenu = onBackToMenu,
-                onClearTube = { controller.clearTube() }
+                isDarkTheme = isDarkTheme,
+                plaqueNumColor = plaqueNumColor,
+                plaquePctColor = plaquePctColor,
+                surfacePillBg = surfacePillBg,
+                onBackToMenu = onBackToMenu
             )
 
-            // 2. CENTER STAGE (Objeto Alvo + Tubinho Esguio Animado)
+            // 2. PALCO CENTRAL (Obra-Alvo emoldurada + Tubo Esguio 60fps Cap 100%)
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "COR ALVO",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.4.sp,
-                        color = colors.textMuted
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    TargetShapeBox(shape = round.shape, color = round.targetColor.toComposeColor())
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = round.title,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.textSecondary
-                    )
-                }
-
-                val statusText = when (state.phase) {
-                    is GameplayPhase.Selecting -> "Mistura oculta até confirmar"
-                    is GameplayPhase.Mixing -> "Misturando cores..."
-                    is GameplayPhase.Finished -> "Mistura revelada!"
-                }
-                Surface(
-                    color = colors.statusPillBg,
-                    shape = CircleShape
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Text(
-                        text = statusText,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.textSecondary
-                    )
-                }
+                    // Quadro da Obra-Alvo com Passe-Partout Neutro Generoso (16dp)
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AtelierFrameBox(
+                            isDarkTheme = isDarkTheme,
+                            borderWidth = 5.5.dp,
+                            shadowElevation = 12.dp,
+                            shadowOffsetX = 0.dp,
+                            shadowOffsetY = 6.dp,
+                            shadowAlpha = if (isDarkTheme) 0.72f else 0.34f,
+                            innerShadowStrength = 0.40f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0xFFFAF6EE))
+                                    .padding(16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                TargetShapeBox(
+                                    shape = round.shape,
+                                    color = round.targetColor.toComposeColor()
+                                )
+                            }
+                        }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    PaintTube(
+                        Surface(
+                            color = surfacePillBg,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, colors.border),
+                            shadowElevation = 1.dp
+                        ) {
+                            Text(
+                                text = round.title.ifBlank { "Cor Alvo" },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = plaqueNumColor,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+
+                    // Tubo Esguio de Mistura (60fps zero-lag durante o arraste)
+                    AtelierPaintTube(
                         palette = palette,
-                        entries = state.entries,
+                        committedEntries = state.entries,
+                        liveDragSwatchIdProvider = { liveDragSwatchId },
+                        liveDragFloatProvider = { liveDragFloat },
+                        liveDragIntProvider = { liveDragInt },
                         phase = state.phase,
+                        isDarkTheme = isDarkTheme,
+                        plaquePctColor = plaquePctColor,
+                        surfacePillBg = surfacePillBg,
                         modifier = Modifier.graphicsLayer {
-                            translationX = shakeOffset.value
+                            translationX = shakeOffset.value + capBumpOffset.value
                             rotationZ = shakeRotation.value
                         }
                     )
+                }
+
+                if (state.phase is GameplayPhase.Mixing) {
                     Spacer(Modifier.height(10.dp))
-                    val activeEntries = palette.filter { (state.entries[it.id] ?: 0) > 0 }
-                    val summaryText = if (activeEntries.isEmpty()) {
-                        "0 cores no tubinho"
-                    } else {
-                        activeEntries.joinToString(" · ") { "${it.name.take(3)} ${state.entries[it.id]}%" }
+                    Surface(
+                        color = surfacePillBg,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, colors.border)
+                    ) {
+                        Text(
+                            text = "Misturando pigmentos...",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = plaquePctColor,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                        )
                     }
+                }
+            }
+
+            // 3. FAIXA DE AÇÕES (Limpar + Botão Dourado Misturar)
+            val totalFilled = state.entries.values.sum()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = { controller.clearTube() },
+                    enabled = totalFilled > 0 && state.phase is GameplayPhase.Selecting,
+                    color = surfacePillBg,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.border),
+                    shadowElevation = 2.dp,
+                    modifier = Modifier
+                        .height(42.dp)
+                        .alpha(if (totalFilled > 0) 1f else 0.45f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Limpar",
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Limpar",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary
+                        )
+                    }
+                }
+
+                val mixEnabled = state.canConfirm && state.phase is GameplayPhase.Selecting
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .alpha(if (mixEnabled) 1f else 0.45f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFFECD59C), Color(0xFFC8A04D))
+                            )
+                        )
+                        .border(1.dp, Color(0xFF8C6A27), RoundedCornerShape(12.dp))
+                        .clickable(enabled = mixEnabled) { controller.confirmMix() },
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(
-                        text = summaryText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.textSecondary
+                        text = "Misturar",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF211506)
                     )
                 }
             }
 
-            // 3. BOTTOM 7-COLUMN ALIGNED DOCK (Material 3 Expressive)
-            BottomControlsDock(
+            // 4. DOCK DE PIGMENTOS (Arraste ↑/↓ 60fps · Commit ao soltar)
+            AtelierPigmentDock(
                 palette = palette,
-                selectedSwatch = selectedSwatch,
-                entries = state.entries,
-                isDragging = state.isDragging,
-                draftPercent = state.draftPercent,
-                canConfirm = state.canConfirm,
-                onSelectSwatch = { controller.selectSwatch(it) },
-                onStartDrag = { controller.startDrag() },
-                onUpdateDrag = { controller.updateDragPercent(it) },
-                onCommitDrag = { controller.commitDrag() },
-                onConfirmMix = { controller.confirmMix() }
+                committedEntries = state.entries,
+                liveDragSwatchIdProvider = { liveDragSwatchId },
+                liveDragIntProvider = { liveDragInt },
+                plaqueNumColor = plaqueNumColor,
+                surfacePillBg = surfacePillBg,
+                onLiveDragUpdate = { id, pctFloat, pctInt ->
+                    liveDragSwatchId = id
+                    liveDragFloat = pctFloat
+                    if (liveDragInt != pctInt) liveDragInt = pctInt
+                },
+                onCommitSwatchPercent = { id, finalPct ->
+                    liveDragSwatchId = null
+                    controller.selectSwatch(id)
+                    controller.startDrag()
+                    controller.updateDragPercent(finalPct)
+                    controller.commitDrag()
+                },
+                onHitCap = { triggerCapBump() }
             )
         }
 
-        // FLOATING VERTICAL VOLUME-STYLE SLIDER (com AnimatedVisibility suave)
-        AnimatedVisibility(
-            visible = state.isDragging,
-            enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.92f, animationSpec = tween(160)),
-            exit = fadeOut(tween(120)) + scaleOut(targetScale = 0.92f, animationSpec = tween(140)),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 66.dp, bottom = 122.dp)
-        ) {
-            VerticalSliderPopup(
-                swatch = selectedSwatch,
-                percent = state.draftPercent
-            )
-        }
-
-        // RESULT BOTTOM SHEET (Fundo escurece com fade + Card desliza de baixo com mola)
+        // MODAL DE RESULTADO EMOLDURADO COM ANIMAÇÃO DO PINCEL
         val finishedPhase = state.phase as? GameplayPhase.Finished
         AnimatedVisibility(
             visible = finishedPhase != null,
@@ -247,22 +435,26 @@ fun GameplayScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.52f))
+                    .background(Color(0xAD100D0A))
             )
         }
 
         AnimatedVisibility(
             visible = finishedPhase != null,
-            enter = slideInVertically(
-                animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
-            ) { it } + fadeIn(tween(180)),
-            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(160)),
-            modifier = Modifier.align(Alignment.BottomCenter)
+            enter = fadeIn(tween(200)) + scaleIn(
+                initialScale = 0.92f,
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
+            ),
+            exit = fadeOut(tween(160)) + scaleOut(targetScale = 0.94f, animationSpec = tween(160)),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 20.dp)
         ) {
             if (finishedPhase != null) {
-                ResultOverlaySheet(
+                AtelierResultModal(
                     targetColor = round.targetColor,
                     phase = finishedPhase,
+                    isDarkTheme = isDarkTheme,
                     hasNextLevel = round.levelNumber < state.totalRounds,
                     onRetry = { controller.loadLevel(round.levelNumber) },
                     onNext = { controller.loadLevel(round.levelNumber + 1) },
@@ -274,96 +466,82 @@ fun GameplayScreen(
 }
 
 @Composable
-private fun TopHud(
+private fun AtelierTopHud(
     levelNumber: Int,
-    totalRounds: Int,
     remainingSeconds: Int,
     timeLimitSeconds: Int,
     potentialMaxScore: Int,
-    onBackToMenu: () -> Unit,
-    onClearTube: () -> Unit
+    isDarkTheme: Boolean,
+    plaqueNumColor: Color,
+    plaquePctColor: Color,
+    surfacePillBg: Color,
+    onBackToMenu: () -> Unit
 ) {
     val colors = GameTheme.colors
     val targetProgress = (remainingSeconds.toFloat() / timeLimitSeconds.coerceAtLeast(1)).coerceIn(0f, 1f)
     val animatedProgress by animateFloatAsState(
         targetValue = targetProgress,
-        animationSpec = tween(durationMillis = 900, easing = LinearEasing),
+        animationSpec = tween(durationMillis = 850, easing = LinearEasing),
         label = "timer_progress"
     )
+    val isUrgent = remainingSeconds <= 10
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            Surface(
+                onClick = onBackToMenu,
+                color = surfacePillBg,
+                shape = RoundedCornerShape(11.dp),
+                border = BorderStroke(1.dp, colors.border),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .size(38.dp)
+                    .align(Alignment.CenterStart)
             ) {
-                FilledTonalIconButton(
-                    onClick = onBackToMenu,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = colors.surfaceVariant,
-                        contentColor = colors.textPrimary
-                    ),
-                    shape = CircleShape,
-                    modifier = Modifier.size(38.dp)
-                ) {
+                Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Voltar ao menu",
+                        contentDescription = "Voltar",
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Surface(color = colors.primaryAction, shape = CircleShape) {
-                    Text(
-                        text = "Fase $levelNumber / $totalRounds",
-                        color = colors.onPrimaryAction,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
                     )
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            GalleryBrassHeaderPlaque(
+                title = "Fase $levelNumber",
+                isDarkTheme = isDarkTheme,
+                modifier = Modifier
+                    .size(width = 136.dp, height = 31.dp)
+                    .align(Alignment.Center)
+            )
+
+            Surface(
+                color = surfacePillBg,
+                shape = RoundedCornerShape(11.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (isUrgent) Color(0x8CC0392B) else colors.border
+                ),
+                shadowElevation = 2.dp,
+                modifier = Modifier.align(Alignment.CenterEnd)
             ) {
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("PTS MÁX", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = colors.textMuted)
-                    Text(
-                        text = "%,d".format(potentialMaxScore).replace(',', '.'),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                }
-                FilledTonalIconButton(
-                    onClick = onClearTube,
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = colors.surfaceVariant,
-                        contentColor = colors.textPrimary
-                    ),
-                    shape = CircleShape,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Limpar tubinho",
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Text(
+                    text = "${remainingSeconds}s",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isUrgent) Color(0xFFC0392B) else plaqueNumColor,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -371,16 +549,16 @@ private fun TopHud(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val barColor = when {
-                remainingSeconds <= 5 -> Color(0xFFEF4444)
-                remainingSeconds <= 15 -> Color(0xFFF59E0B)
-                else -> Color(0xFF10B981)
+                remainingSeconds <= 5 -> Color(0xFFC0392B)
+                remainingSeconds <= 15 -> Color(0xFFD4922A)
+                else -> plaquePctColor
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(8.dp)
+                    .height(6.dp)
                     .clip(CircleShape)
-                    .background(colors.surfaceVariant)
+                    .background(colors.border.copy(alpha = 0.55f))
             ) {
                 Box(
                     modifier = Modifier
@@ -391,12 +569,10 @@ private fun TopHud(
                 )
             }
             Text(
-                text = "${remainingSeconds}s",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
-                modifier = Modifier.width(34.dp),
-                textAlign = TextAlign.End
+                text = "Máx ${"%,d".format(potentialMaxScore).replace(',', '.')}",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textSecondary
             )
         }
     }
@@ -404,37 +580,39 @@ private fun TopHud(
 
 @Composable
 private fun TargetShapeBox(shape: TargetShape, color: Color) {
-    Box(modifier = Modifier.size(120.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (shape) {
             TargetShape.SQUIRCLE -> Box(
                 Modifier
-                    .size(116.dp)
-                    .clip(RoundedCornerShape(30.dp))
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(26))
                     .background(color)
+                    .border(0.8.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(26))
             )
             TargetShape.CIRCLE -> Box(
                 Modifier
-                    .size(116.dp)
+                    .fillMaxSize()
                     .clip(CircleShape)
                     .background(color)
+                    .border(0.8.dp, Color.Black.copy(alpha = 0.06f), CircleShape)
             )
             TargetShape.DIAMOND -> Box(
                 Modifier
-                    .size(86.dp)
+                    .fillMaxSize(0.74f)
                     .rotate(45f)
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(16.dp))
                     .background(color)
             )
-            TargetShape.HEXAGON -> Canvas(Modifier.size(118.dp)) {
+            TargetShape.HEXAGON -> Canvas(Modifier.fillMaxSize()) {
                 val w = size.width
                 val h = size.height
                 val path = Path().apply {
-                    moveTo(w * 0.5f, 0f)
-                    lineTo(w * 0.95f, h * 0.25f)
-                    lineTo(w * 0.95f, h * 0.75f)
-                    lineTo(w * 0.5f, h)
-                    lineTo(w * 0.05f, h * 0.75f)
-                    lineTo(w * 0.05f, h * 0.25f)
+                    moveTo(w * 0.5f, h * 0.02f)
+                    lineTo(w * 0.95f, h * 0.26f)
+                    lineTo(w * 0.95f, h * 0.74f)
+                    lineTo(w * 0.5f, h * 0.98f)
+                    lineTo(w * 0.05f, h * 0.74f)
+                    lineTo(w * 0.05f, h * 0.26f)
                     close()
                 }
                 drawPath(path, color = color)
@@ -444,101 +622,98 @@ private fun TargetShapeBox(shape: TargetShape, color: Color) {
 }
 
 @Composable
-private fun PaintTube(
+private fun AtelierPaintTube(
     palette: List<ColorSwatch>,
-    entries: Map<String, Int>,
+    committedEntries: Map<String, Int>,
+    liveDragSwatchIdProvider: () -> String?,
+    liveDragFloatProvider: () -> Float,
+    liveDragIntProvider: () -> Int,
     phase: GameplayPhase,
+    isDarkTheme: Boolean,
+    plaquePctColor: Color,
+    surfacePillBg: Color,
     modifier: Modifier = Modifier
 ) {
-    val colors = GameTheme.colors
-    val tubeShape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 37.dp, bottomEnd = 37.dp)
-    val totalSum = entries.values.sum()
-    val active = palette.filter { (entries[it.id] ?: 0) > 0 }
+    val tubeShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
+    val tubeBg = if (isDarkTheme) Color(0xDB1C1A18) else Color(0xD6FAF6EE)
+    val baseOutline = if (isDarkTheme) Color(0xFF8F743C) else Color(0xFFA68C53)
 
-    val targetFill = when {
-        phase is GameplayPhase.Mixing || phase is GameplayPhase.Finished -> 0.82f
-        totalSum == 0 -> 0f
-        else -> ((totalSum.toFloat() / (active.size * 100f)) * 0.75f + 0.20f).coerceIn(0.30f, 0.92f)
-    }
-    val animatedFill by animateFloatAsState(
-        targetValue = targetFill,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
-        label = "tube_fill"
-    )
-
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(
+        modifier = modifier.width(66.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Tampinha de latão do tubo
         Box(
             modifier = Modifier
-                .width(88.dp)
-                .height(7.dp)
-                .clip(CircleShape)
-                .background(colors.tubeOutline)
+                .width(26.dp)
+                .height(10.dp)
+                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 1.dp, bottomEnd = 1.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF8B6A28), Color(0xFFE5CB85), Color(0xFFB58D3C))
+                    )
+                )
+                .border(0.8.dp, Color(0x8C38260A), RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
         )
 
         Box(
             modifier = Modifier
-                .offset(y = (-2).dp)
-                .width(74.dp)
-                .height(176.dp)
+                .offset(y = (-1).dp)
+                .width(56.dp)
+                .height(198.dp)
                 .clip(tubeShape)
-                .background(colors.tubeBackground)
-                .border(3.5.dp, colors.tubeOutline, tubeShape)
+                .background(tubeBg)
+                .border(2.dp, baseOutline, tubeShape)
         ) {
-            when (phase) {
-                is GameplayPhase.Mixing -> {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .fillMaxHeight(animatedFill)
-                            .background(phase.previewMixedColor.toComposeColor())
-                    )
+            // Desenho direto no Canvas lendo o arraste só na fase de draw (zero recomposição!)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val dragId = liveDragSwatchIdProvider()
+                val dragPct = liveDragFloatProvider()
+                val w = size.width
+                val h = size.height
+
+                var totalSum = 0f
+                palette.forEach { swatch ->
+                    val pct = if (dragId == swatch.id) dragPct else (committedEntries[swatch.id]?.toFloat() ?: 0f)
+                    totalSum += pct
                 }
-                is GameplayPhase.Finished -> {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .fillMaxHeight(animatedFill)
-                            .background(phase.result.mixedColor.toComposeColor())
-                    )
+                totalSum = totalSum.coerceIn(0f, 100f)
+
+                val fillRatio = when (phase) {
+                    is GameplayPhase.Mixing, is GameplayPhase.Finished -> (totalSum / 100f).coerceAtLeast(0.25f)
+                    GameplayPhase.Selecting -> totalSum / 100f
                 }
-                GameplayPhase.Selecting -> {
-                    if (totalSum == 0) {
-                        Text(
-                            text = "Arraste ↑\npara dosar",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.textMuted,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 14.sp,
-                            modifier = Modifier.align(Alignment.Center)
+                val totalFillHeight = h * fillRatio
+
+                when (phase) {
+                    is GameplayPhase.Mixing -> {
+                        drawRect(
+                            color = phase.previewMixedColor.toComposeColor(),
+                            topLeft = Offset(0f, h - totalFillHeight),
+                            size = Size(w, totalFillHeight)
                         )
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .fillMaxHeight(animatedFill.coerceAtLeast(0.01f))
-                        ) {
-                            active.reversed().forEach { swatch ->
-                                val pct = entries[swatch.id] ?: 0
-                                val weight = (pct.toFloat() / totalSum).coerceAtLeast(0.01f)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(weight)
-                                        .background(swatch.color.toComposeColor()),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (weight * animatedFill >= 0.13f) {
-                                        Text(
-                                            text = "$pct%",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (swatch.color.isLight()) Color(0xFF1A1C1E) else Color.White
-                                        )
-                                    }
+                    }
+                    is GameplayPhase.Finished -> {
+                        drawRect(
+                            color = phase.result.mixedColor.toComposeColor(),
+                            topLeft = Offset(0f, h - totalFillHeight),
+                            size = Size(w, totalFillHeight)
+                        )
+                    }
+                    GameplayPhase.Selecting -> {
+                        if (totalSum > 0f) {
+                            var currentBottom = h
+                            palette.forEach { swatch ->
+                                val pct = if (dragId == swatch.id) dragPct else (committedEntries[swatch.id]?.toFloat() ?: 0f)
+                                if (pct > 0f) {
+                                    val bandH = totalFillHeight * (pct / totalSum)
+                                    val topY = (currentBottom - bandH).coerceAtLeast(0f)
+                                    drawRect(
+                                        color = swatch.color.toComposeColor(),
+                                        topLeft = Offset(0f, topY),
+                                        size = Size(w, currentBottom - topY)
+                                    )
+                                    currentBottom = topY
                                 }
                             }
                         }
@@ -546,230 +721,279 @@ private fun PaintTube(
                 }
             }
 
-            val tickColor = colors.tubeOutline.copy(alpha = 0.28f)
+            // Brilho sutil de vidro + marcações de escala (25%, 50%, 75%)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to Color.White.copy(alpha = 0.25f),
+                            0.25f to Color.White.copy(alpha = 0.05f),
+                            0.55f to Color.Transparent,
+                            1f to Color.Black.copy(alpha = 0.08f)
+                        )
+                    )
+            )
+            val tickColor = if (isDarkTheme) Color(0x4DEDD59B) else Color(0x596E5118)
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .fillMaxHeight()
-                    .padding(top = 24.dp, bottom = 36.dp),
+                    .padding(vertical = 46.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End
             ) {
-                Box(Modifier.width(10.dp).height(2.dp).background(tickColor))
-                Box(Modifier.width(6.dp).height(2.dp).background(tickColor))
-                Box(Modifier.width(10.dp).height(2.dp).background(tickColor))
+                Box(Modifier.width(9.dp).height(1.dp).background(tickColor))
+                Box(Modifier.width(9.dp).height(1.dp).background(tickColor))
+                Box(Modifier.width(9.dp).height(1.dp).background(tickColor))
             }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        TubeTotalBadge(
+            palette = palette,
+            committedEntries = committedEntries,
+            liveDragSwatchIdProvider = liveDragSwatchIdProvider,
+            liveDragIntProvider = liveDragIntProvider,
+            plaquePctColor = plaquePctColor,
+            surfacePillBg = surfacePillBg
+        )
+    }
+}
+
+@Composable
+private fun TubeTotalBadge(
+    palette: List<ColorSwatch>,
+    committedEntries: Map<String, Int>,
+    liveDragSwatchIdProvider: () -> String?,
+    liveDragIntProvider: () -> Int,
+    plaquePctColor: Color,
+    surfacePillBg: Color
+) {
+    val dragId = liveDragSwatchIdProvider()
+    val dragPct = liveDragIntProvider()
+    val totalSum = palette.sumOf { s ->
+        if (dragId == s.id) dragPct else (committedEntries[s.id] ?: 0)
+    }.coerceIn(0, 100)
+    val isFull = totalSum >= 100
+
+    if (isFull) {
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(Color(0xFFECD59C), Color(0xFFC8A04D))))
+                .border(1.dp, Color(0xFF8C6A27), CircleShape)
+                .padding(horizontal = 9.dp, vertical = 2.dp)
+        ) {
+            Text(
+                text = "100%",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF211506)
+            )
+        }
+    } else {
+        Surface(
+            color = surfacePillBg,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, GameTheme.colors.border),
+            shadowElevation = 1.dp
+        ) {
+            Text(
+                text = "$totalSum%",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = plaquePctColor,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+            )
         }
     }
 }
 
 @Composable
-private fun BottomControlsDock(
+private fun AtelierPigmentDock(
     palette: List<ColorSwatch>,
-    selectedSwatch: ColorSwatch,
-    entries: Map<String, Int>,
-    isDragging: Boolean,
-    draftPercent: Int,
-    canConfirm: Boolean,
-    onSelectSwatch: (String) -> Unit,
-    onStartDrag: () -> Unit,
-    onUpdateDrag: (Int) -> Unit,
-    onCommitDrag: () -> Unit,
-    onConfirmMix: () -> Unit
+    committedEntries: Map<String, Int>,
+    liveDragSwatchIdProvider: () -> String?,
+    liveDragIntProvider: () -> Int,
+    plaqueNumColor: Color,
+    surfacePillBg: Color,
+    onLiveDragUpdate: (String?, Float, Int) -> Unit,
+    onCommitSwatchPercent: (String, Int) -> Unit,
+    onHitCap: () -> Unit
 ) {
     val colors = GameTheme.colors
     val context = LocalContext.current
     val density = LocalDensity.current
-    val fullRangePx = with(density) { 200.dp.toPx() }
-
-    val committed = entries[selectedSwatch.id] ?: 0
-    val shownPercent = if (isDragging) draftPercent else committed
+    val fullRangePx = with(density) { 180.dp.toPx() }
+    val latestCommitted by rememberUpdatedState(committedEntries)
 
     Surface(
-        color = colors.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        color = surfacePillBg,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, colors.border),
+        shadowElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 16.dp)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${selectedSwatch.name} · $shownPercent%",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary
-                )
-                Text(
-                    text = "Segure e arraste ↑↓",
-                    fontSize = 11.sp,
-                    color = colors.textMuted
-                )
+            val activeDragId = liveDragSwatchIdProvider()
+            val activeDragPct = liveDragIntProvider()
+            val activeSwatch = palette.firstOrNull { it.id == activeDragId }
+            val headerHint = if (activeSwatch != null) {
+                "${activeSwatch.name} · $activeDragPct%"
+            } else {
+                "Arraste ↑ para adicionar · ↓ para reduzir (cap 100%)"
             }
+            Text(
+                text = headerHint,
+                fontSize = 10.5.sp,
+                fontWeight = if (activeSwatch != null) FontWeight.Bold else FontWeight.Medium,
+                color = if (activeSwatch != null) plaqueNumColor else colors.textSecondary
+            )
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.Bottom
             ) {
                 palette.forEach { swatch ->
-                    val pct = entries[swatch.id] ?: 0
-                    val isSelected = swatch.id == selectedSwatch.id
-                    val animatedSize by animateDpAsState(
-                        targetValue = if (isSelected) 42.dp else 36.dp,
-                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-                        label = "swatch_size"
-                    )
+                    val isBeingDragged = activeDragId == swatch.id
+                    val pct = if (isBeingDragged) activeDragPct else (committedEntries[swatch.id] ?: 0)
+                    val hasDose = pct > 0
+                    val arrowColor = if (swatch.color.isLight()) Color(0xFF4A3714) else Color(0xFFFAF6EE)
 
                     Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier.size(44.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(animatedSize)
-                                    .clip(CircleShape)
-                                    .then(
-                                        if (isSelected) Modifier.border(2.5.dp, colors.primaryAction, CircleShape).padding(3.dp)
-                                        else Modifier
-                                    )
-                                    .clip(CircleShape)
-                                    .background(swatch.color.toComposeColor())
-                                    .border(1.dp, colors.border, CircleShape)
-                                    .clickable { onSelectSwatch(swatch.id) }
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .height(18.dp)
-                                .clip(CircleShape)
-                                .background(if (pct > 0) colors.primaryAction else Color.Transparent)
-                                .padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "$pct%",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (pct > 0) colors.onPrimaryAction else colors.textMuted
-                            )
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier.width(8.dp).height(44.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(Modifier.width(1.dp).height(28.dp).background(colors.border))
-                }
-
-                // Slot 6: Dosar (Vertical Slider com vibração suave de 5 em 5%)
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val latestStartVal by rememberUpdatedState(committed)
-                    Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(selectedSwatch.color.toComposeColor())
-                            .border(1.dp, colors.border, RoundedCornerShape(14.dp))
-                            .pointerInput(selectedSwatch.id) {
+                            .weight(1f)
+                            .pointerInput(swatch.id) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     val startY = down.position.y
-                                    val startPercent = latestStartVal
-                                    var lastHapticStep = startPercent / 5
-                                    onStartDrag()
+                                    val currentMap = latestCommitted
+                                    val startPct = currentMap[swatch.id] ?: 0
+                                    val otherSum = currentMap
+                                        .filterKeys { it != swatch.id }
+                                        .values
+                                        .sum()
+                                    val maxAllowed = (100 - otherSum).coerceIn(0, 100)
+
+                                    if (maxAllowed == 0 && startPct == 0) {
+                                        onHitCap()
+                                        performSoftTick(context, isCommit = true)
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            if (ev.changes.none { it.pressed }) break
+                                        }
+                                        return@awaitEachGesture
+                                    }
+
+                                    onLiveDragUpdate(swatch.id, startPct.toFloat(), startPct)
+
+                                    var dragged = false
+                                    var hitCapFlag = false
+                                    var lastHapticStep = startPct / 5
+                                    var currentPct = startPct
 
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull() ?: break
                                         if (!change.pressed) {
-                                            onCommitDrag()
+                                            val finalPct = if (!dragged) {
+                                                val tapped = (startPct + 5).coerceAtMost(maxAllowed)
+                                                if (tapped == startPct && maxAllowed <= startPct) onHitCap()
+                                                tapped
+                                            } else {
+                                                currentPct
+                                            }
+                                            onCommitSwatchPercent(swatch.id, finalPct)
                                             performSoftTick(context, isCommit = true)
                                             break
                                         }
+
                                         val deltaY = startY - change.position.y
-                                        val deltaPct = ((deltaY / fullRangePx) * 100f).roundToInt()
-                                        val nextPct = (startPercent + deltaPct).coerceIn(0, 100)
-                                        onUpdateDrag(nextPct)
-                                        val step = nextPct / 5
-                                        if (step != lastHapticStep || nextPct == 0 || nextPct == 100) {
-                                            lastHapticStep = step
-                                            performSoftTick(context, isCommit = false)
+                                        if (abs(deltaY) > 10f) dragged = true
+
+                                        val rawFloat = startPct + (deltaY / fullRangePx) * 100f
+                                        if (rawFloat > maxAllowed && !hitCapFlag) {
+                                            hitCapFlag = true
+                                            onHitCap()
+                                            performSoftTick(context, isCommit = true)
+                                        } else if (rawFloat <= maxAllowed) {
+                                            hitCapFlag = false
+                                        }
+
+                                        val clampedFloat = rawFloat.coerceIn(0f, maxAllowed.toFloat())
+                                        val clamped = clampedFloat.roundToInt().coerceIn(0, maxAllowed)
+                                        onLiveDragUpdate(swatch.id, clampedFloat, clamped)
+                                        if (clamped != currentPct) {
+                                            currentPct = clamped
+                                            val step = clamped / 5
+                                            if (step != lastHapticStep || clamped == 0 || clamped == maxAllowed) {
+                                                lastHapticStep = step
+                                                performSoftTick(context, isCommit = false)
+                                            }
                                         }
                                         change.consume()
                                     }
                                 }
                             },
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        val fg = if (selectedSwatch.color.isLight()) Color(0xFF0F172A) else Color.White
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Rounded.KeyboardArrowUp,
-                                contentDescription = "Arrastar para cima",
-                                tint = fg,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "$shownPercent%",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = fg,
-                                lineHeight = 10.sp
-                            )
-                        }
-                    }
-                    Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) {
-                        Text("DOSAR", fontSize = 9.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
-                    }
-                }
-
-                // Slot 7: Confirmar / Mix
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Surface(
-                        onClick = onConfirmMix,
-                        enabled = canConfirm,
-                        color = if (canConfirm) colors.primaryAction else colors.surfaceVariant,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = "Misturar",
-                                tint = if (canConfirm) colors.onPrimaryAction else colors.textMuted,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-                    Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) {
                         Text(
-                            text = "MIX",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (canConfirm) colors.textPrimary else colors.textMuted
+                            text = if (hasDose) "$pct%" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = plaqueNumColor,
+                            modifier = Modifier.height(14.dp)
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .graphicsLayer {
+                                    scaleX = if (isBeingDragged) 1.08f else 1f
+                                    scaleY = if (isBeingDragged) 1.08f else 1f
+                                    translationY = if (isBeingDragged) -6f else 0f
+                                }
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(swatch.color.toComposeColor())
+                                .border(
+                                    width = if (isBeingDragged || hasDose) 2.dp else 1.5.dp,
+                                    color = when {
+                                        isBeingDragged -> Color(0xFFE5CB85)
+                                        hasDose -> Color(0xFFC59B43)
+                                        else -> Color(0x738A6C2A)
+                                    },
+                                    shape = RoundedCornerShape(11.dp)
+                                )
+                                .padding(bottom = 4.dp),
+                            contentAlignment = Alignment.BottomCenter
+                        ) {
+                            Text(
+                                text = if (hasDose) "↕" else "↑",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = arrowColor.copy(alpha = 0.80f)
+                            )
+                        }
+
+                        Text(
+                            text = swatch.name.take(4),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textSecondary,
+                            maxLines = 1
                         )
                     }
                 }
@@ -779,246 +1003,341 @@ private fun BottomControlsDock(
 }
 
 @Composable
-private fun VerticalSliderPopup(
-    swatch: ColorSwatch,
-    percent: Int,
-    modifier: Modifier = Modifier
-) {
-    val colors = GameTheme.colors
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        Surface(
-            color = colors.primaryAction,
-            shape = CircleShape,
-            shadowElevation = 6.dp
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Box(
-                    Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(swatch.color.toComposeColor())
-                        .border(1.dp, colors.border, CircleShape)
-                )
-                Text(
-                    text = "$percent%",
-                    color = colors.onPrimaryAction,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-
-        Surface(
-            color = colors.surface,
-            shape = CircleShape,
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .width(50.dp)
-                .height(210.dp)
-        ) {
-            Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .fillMaxHeight(percent / 100f)
-                        .clip(CircleShape)
-                        .background(if (swatch.id == "white") Color(0xFFCBD5E1) else swatch.color.toComposeColor())
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ResultOverlaySheet(
+private fun AtelierResultModal(
     targetColor: ColorRgb,
     phase: GameplayPhase.Finished,
+    isDarkTheme: Boolean,
     hasNextLevel: Boolean,
     onRetry: () -> Unit,
     onNext: () -> Unit,
     onBackToMenu: () -> Unit
 ) {
-    val colors = GameTheme.colors
     val res = phase.result
+    var replayKey by remember { mutableIntStateOf(0) }
+    val brushProgress = remember { Animatable(0f) }
 
-    Surface(
-        color = colors.surface,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+    LaunchedEffect(replayKey, res.mixedColor) {
+        brushProgress.snapTo(0f)
+        brushProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(
+                durationMillis = 1850,
+                easing = CubicBezierEasing(0.16f, 0.84f, 0.28f, 1.0f)
+            )
+        )
+    }
+
+    val p = brushProgress.value
+    val isPainting = p < 0.99f
+    val displayedAccuracy = res.accuracyPercent * p
+
+    AtelierFrameBox(
+        isDarkTheme = isDarkTheme,
+        borderWidth = 5.5.dp,
+        shadowElevation = 20.dp,
+        shadowOffsetX = 0.dp,
+        shadowOffsetY = 10.dp,
+        shadowAlpha = 0.65f,
+        innerShadowStrength = 0.32f,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 26.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFFFAF6EE))
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            val badgeBg = if (res.passed) {
+                Brush.verticalGradient(listOf(Color(0xFFF3DC9B), Color(0xFFC99E46)))
+            } else {
+                Brush.verticalGradient(listOf(Color(0xFFEBD7D2), Color(0xFFDDC0B9)))
+            }
+            Box(
+                modifier = Modifier
+                    .alpha(if (isPainting) 0.35f else 1f)
+                    .clip(CircleShape)
+                    .background(badgeBg)
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
-                Column {
-                    Surface(
-                        color = if (res.passed) Color(0x2210B981) else Color(0x22EF4444),
-                        shape = CircleShape
-                    ) {
-                        Text(
-                            text = when {
-                                res.passed -> "Aprovado · ≥ 70%"
-                                phase.timedOutEmpty -> "Tempo esgotado"
-                                else -> "Abaixo de 70%"
-                            },
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (res.passed) Color(0xFF10B981) else Color(0xFFEF4444),
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = when {
-                            res.passed && res.accuracyPercent >= 95.0 -> "Mistura Perfeita!"
-                            res.passed -> "Fase Concluída!"
-                            phase.timedOutEmpty -> "Tubinho Vazio!"
-                            else -> "Quase lá!"
-                        },
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("PRECISÃO", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = colors.textMuted)
-                    Text(
-                        text = "${"%.1f".format(res.accuracyPercent)}%",
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary
-                    )
-                }
+                Text(
+                    text = when {
+                        res.passed && res.accuracyPercent >= 90.0 -> "★ MAESTRIA DESBLOQUEADA"
+                        res.passed -> "FASE CONCLUÍDA"
+                        phase.timedOutEmpty -> "TEMPO ESGOTADO"
+                        else -> "TENTE CHEGAR A ≥ 70%"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = if (res.passed) Color(0xFF231708) else Color(0xFF7C2418)
+                )
             }
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(6.dp))
+
+            Text(
+                text = "${"%.0f".format(displayedAccuracy)}%",
+                style = MaterialTheme.typography.displaySmall,
+                fontSize = 38.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF6E5118)
+            )
+
+            Text(
+                text = "${"%,d".format(res.score).replace(',', '.')} pts · ${res.remainingSeconds}s restantes",
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFAE822B),
+                modifier = Modifier.alpha(if (isPainting) 0.35f else 1f)
+            )
+
+            Spacer(Modifier.height(14.dp))
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(96.dp)
-                    .clip(RoundedCornerShape(22.dp))
+                    .zIndex(10f)
+                    .background(Color(0xFFF2ECE0), RoundedCornerShape(12.dp))
+                    .border(1.dp, Color(0xFFDFD5C2), RoundedCornerShape(12.dp))
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(targetColor.toComposeColor())
-                        .padding(12.dp),
-                    contentAlignment = Alignment.BottomStart
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.15f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(targetColor.toComposeColor())
+                            .border(0.8.dp, Color.Black.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+                    )
                     Text(
-                        text = "COR ALVO",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (targetColor.isLight()) Color(0xFF0F172A) else Color.White
+                        text = "Cor Alvo",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF5C564C)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(res.mixedColor.toComposeColor())
-                        .padding(12.dp),
-                    contentAlignment = Alignment.BottomEnd
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    BrushRevealSwatch(
+                        mixedColor = res.mixedColor.toComposeColor(),
+                        progress = p,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(1.15f)
+                    )
                     Text(
-                        text = "SUA MISTURA",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (res.mixedColor.isLight()) Color(0xFF0F172A) else Color.White
+                        text = "Sua Mistura",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF5C564C)
                     )
                 }
             }
 
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(6.dp))
 
-            Surface(
-                color = colors.surfaceVariant,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Pontuação Final", fontSize = 13.sp, color = colors.textSecondary)
-                        Text(
-                            text = "${"%,d".format(res.score).replace(',', '.')} pts",
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = if (res.passed) {
-                            "Precisão ${"%.1f".format(res.accuracyPercent)}% × Bônus de tempo (${res.remainingSeconds}s restantes)"
-                        } else {
-                            "Chegue a pelo menos 70% de precisão para avançar."
-                        },
-                        fontSize = 12.sp,
-                        color = colors.textSecondary
-                    )
-                }
-            }
+            Text(
+                text = "↻ Rever pincelada",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFF8E681E),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable { replayKey++ }
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            )
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilledTonalButton(
+                Surface(
                     onClick = onRetry,
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colors.surfaceVariant,
-                        contentColor = colors.textPrimary
-                    ),
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f).height(50.dp)
+                    color = Color(0xFFFFFDF8),
+                    shape = RoundedCornerShape(11.dp),
+                    border = BorderStroke(1.dp, Color(0xFFCBBDA3)),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
                 ) {
-                    Text("Tentar de novo", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "Tentar de novo",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF4A3714)
+                        )
+                    }
                 }
-                Button(
-                    onClick = onNext,
-                    enabled = res.passed && hasNextLevel,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = colors.primaryAction,
-                        contentColor = colors.onPrimaryAction
-                    ),
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f).height(50.dp)
+
+                val nextEnabled = res.passed && hasNextLevel
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .alpha(if (nextEnabled) 1f else 0.45f)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(
+                            Brush.verticalGradient(listOf(Color(0xFFECD59C), Color(0xFFC8A04D)))
+                        )
+                        .border(1.dp, Color(0xFF8C6A27), RoundedCornerShape(11.dp))
+                        .clickable(enabled = nextEnabled, onClick = onNext),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("Próxima Fase", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(
+                        text = "Próxima Fase",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF211506)
+                    )
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
-            TextButton(
-                onClick = onBackToMenu,
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            TextButton(onClick = onBackToMenu) {
                 Text(
                     text = "Voltar ao Menu",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = colors.textSecondary
+                    color = Color(0xFF6E5118)
                 )
+            }
+        }
+    }
+}
+
+private fun paintEdgeY(
+    x: Float,
+    w: Float,
+    h: Float,
+    progress: Float,
+    sweepPhase: Double
+): Float {
+    // Sobe até 1.06 para cobrir 100% da borda superior antes da animação acabar (zero snap!)
+    val baseTopY = h * (1f - progress * 1.03f)
+    val damp = (1f - progress).coerceIn(0f, 1f)
+    val wave = (
+            sin((x / w) * PI * 3.0 + sweepPhase) * damp * 6f +
+                    cos((x / w) * PI * 7.0) * damp * 2f
+            ).toFloat()
+    return (baseTopY + wave).coerceIn(0f, h)
+}
+
+@Composable
+private fun BrushRevealSwatch(
+    mixedColor: Color,
+    progress: Float,
+    modifier: Modifier = Modifier
+) {
+    val sweepPhase = progress * (PI * 2.0 * 2.25)
+
+    Box(modifier = modifier) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFFFAF6EE))
+                .border(0.8.dp, Color.Black.copy(alpha = 0.09f), RoundedCornerShape(10.dp))
+        ) {
+            val w = size.width
+            val h = size.height
+
+            if (progress >= 0.995f) {
+                drawRect(color = mixedColor)
+            } else if (progress > 0f) {
+                val fillPath = Path().apply {
+                    moveTo(0f, h)
+                    lineTo(0f, paintEdgeY(0f, w, h, progress, sweepPhase))
+                    val step = 5f
+                    var x = step
+                    while (x <= w) {
+                        lineTo(x, paintEdgeY(x, w, h, progress, sweepPhase))
+                        x += step
+                    }
+                    lineTo(w, paintEdgeY(w, w, h, progress, sweepPhase))
+                    lineTo(w, h)
+                    close()
+                }
+                drawPath(fillPath, color = mixedColor)
+            }
+        }
+
+        if (progress in 0.01f..0.99f) {
+            val fadeOut = if (progress > 0.93f) ((0.99f - progress) / 0.06f).coerceIn(0f, 1f) else 1f
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val tipX = w * (0.5f + 0.42f * sin(sweepPhase).toFloat())
+                val tipY = paintEdgeY(tipX, w, h, progress, sweepPhase)
+                val tiltDeg = cos(sweepPhase).toFloat() * 14f - 8f
+
+                translate(left = tipX, top = tipY) {
+                    rotate(degrees = tiltDeg, pivot = Offset.Zero) {
+                        val s = 1.15f
+                        val bristles = Path().apply {
+                            moveTo(0f, 0f)
+                            cubicTo(3f * s, -10f * s, 9f * s, -16f * s, 16f * s, -22f * s)
+                            lineTo(22f * s, -16f * s)
+                            cubicTo(16f * s, -9f * s, 9f * s, -3f * s, 0f, 0f)
+                            close()
+                        }
+                        drawPath(bristles, color = mixedColor.copy(alpha = fadeOut))
+                        drawPath(
+                            bristles,
+                            color = Color(0xFF2C1D0C).copy(alpha = 0.65f * fadeOut),
+                            style = Stroke(width = 1.4f)
+                        )
+
+                        val ferrule = Path().apply {
+                            moveTo(16f * s, -22f * s)
+                            lineTo(25f * s, -31f * s)
+                            lineTo(31f * s, -25f * s)
+                            lineTo(22f * s, -16f * s)
+                            close()
+                        }
+                        drawPath(
+                            ferrule,
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    Color(0xFFA67C2E).copy(alpha = fadeOut),
+                                    Color(0xFFF2DA96).copy(alpha = fadeOut),
+                                    Color(0xFF8C641C).copy(alpha = fadeOut)
+                                ),
+                                start = Offset(16f * s, -22f * s),
+                                end = Offset(31f * s, -25f * s)
+                            )
+                        )
+
+                        drawLine(
+                            brush = Brush.linearGradient(
+                                listOf(
+                                    Color(0xFF8B5228).copy(alpha = fadeOut),
+                                    Color(0xFFB8763E).copy(alpha = fadeOut),
+                                    Color(0xFF5E3214).copy(alpha = fadeOut)
+                                )
+                            ),
+                            start = Offset(28f * s, -28f * s),
+                            end = Offset(58f * s, -58f * s),
+                            strokeWidth = 7.5f * s,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
             }
         }
     }
