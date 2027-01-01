@@ -729,12 +729,44 @@ private fun AtelierPaintTube(
                 }
                 val totalFillHeight = winH * fillRatio
 
+                // Fundo metálico côncavo com folga segura atrás da borda opaca do PNG (zero vazamento de linho)
+                val backLeft = size.width * 0.235f
+                val backTop = size.height * 0.265f
+                val backW = size.width * 0.530f
+                val backH = size.height * 0.388f
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color(0xFF3E3A34),
+                            0.24f to Color(0xFF5D5850),
+                            0.64f to Color(0xFF908B81),
+                            0.86f to Color(0xFF757067),
+                            1.00f to Color(0xFF4C4841)
+                        ),
+                        startX = backLeft,
+                        endX = backLeft + backW
+                    ),
+                    topLeft = Offset(backLeft, backTop),
+                    size = Size(backW, backH)
+                )
+
                 clipRect(
                     left = winLeft,
                     top = winTop,
                     right = winLeft + winW,
                     bottom = winTop + winH
                 ) {
+                    // Sombra projetada da borda esquerda cortada sobre o fundo metálico liso
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color(0x5214100A), Color.Transparent),
+                            startX = winLeft,
+                            endX = winLeft + winW * 0.26f
+                        ),
+                        topLeft = Offset(winLeft, winTop),
+                        size = Size(winW * 0.26f, winH)
+                    )
+
                     when (phase) {
                         is GameplayPhase.Mixing -> {
                             val mixed = phase.previewMixedColor
