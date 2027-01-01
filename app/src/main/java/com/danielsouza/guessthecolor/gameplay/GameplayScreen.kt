@@ -20,6 +20,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,7 +36,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -54,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +67,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -73,18 +76,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import com.danielsouza.guessthecolor.R
 import com.danielsouza.guessthecolor.core.domain.model.ColorRgb
 import com.danielsouza.guessthecolor.core.domain.model.ColorSwatch
 import com.danielsouza.guessthecolor.core.domain.model.TargetShape
@@ -97,12 +106,25 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 
 private fun ColorRgb.toComposeColor(): Color = Color(r, g, b)
 
 private fun ColorRgb.isLight(): Boolean = (0.299 * r + 0.587 * g + 0.114 * b) > 170
+
+private fun ColorRgb.shift(dr: Int, dg: Int, db: Int): Color = Color(
+    red = (r + dr).coerceIn(0, 255),
+    green = (g + dg).coerceIn(0, 255),
+    blue = (b + db).coerceIn(0, 255)
+)
+
+private fun ColorRgb.shade(factor: Float): Color = Color(
+    red = (r * factor).roundToInt().coerceIn(0, 255),
+    green = (g * factor).roundToInt().coerceIn(0, 255),
+    blue = (b * factor).roundToInt().coerceIn(0, 255)
+)
 
 private fun performSoftTick(context: Context, isCommit: Boolean = false) {
     try {
@@ -143,7 +165,7 @@ fun GameplayScreen(
     val plaquePctColor = if (isDarkTheme) Color(0xFFD4B161) else Color(0xFFAE822B)
     val surfacePillBg = if (isDarkTheme) Color(0xE6191817) else Color(0xEEFAF6EE)
 
-    // Estado local de arraste: lido apenas via lambda dentro do Canvas do tubo e do dock (zero recomposição da moldura!)
+    // Estado local de arraste: lido apenas via lambda dentro do Canvas do tubo e do godê
     var liveDragSwatchId by remember { mutableStateOf<String?>(null) }
     var liveDragFloat by remember { mutableFloatStateOf(0f) }
     var liveDragInt by remember { mutableIntStateOf(0) }
@@ -195,24 +217,25 @@ fun GameplayScreen(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                // Iluminação de teto da galeria (idêntica ao Menu, Fases e Ranking)
+                // Iluminação unificada da galeria vinda do canto superior esquerdo
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            if (isDarkTheme) Color(0x1AFFE8B4) else Color(0x38FFF7E0),
+                            if (isDarkTheme) Color(0x1DFFE8B4) else Color(0x3DFFF7E0),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.5f, size.height * 0.16f),
-                        radius = size.width * 0.95f
+                        center = Offset(size.width * 0.28f, size.height * 0.14f),
+                        radius = size.width * 1.05f
                     )
                 )
                 drawRect(
-                    brush = Brush.verticalGradient(
+                    brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.Black.copy(alpha = if (isDarkTheme) 0.08f else 0.03f),
                             Color.Transparent,
-                            Color.Black.copy(alpha = if (isDarkTheme) 0.30f else 0.13f)
-                        )
+                            Color.Black.copy(alpha = if (isDarkTheme) 0.30f else 0.12f)
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width, size.height)
                     )
                 )
             }
@@ -236,7 +259,7 @@ fun GameplayScreen(
                 onBackToMenu = onBackToMenu
             )
 
-            // 2. PALCO CENTRAL (Obra-Alvo emoldurada + Tubo Esguio 60fps Cap 100%)
+            // 2. PALCO CENTRAL (Obra-Alvo +5% + Tubo de Tinta a Óleo Impressionista)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -247,24 +270,24 @@ fun GameplayScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp),
+                        .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    // Quadro da Obra-Alvo com Passe-Partout Neutro Generoso (16dp)
+                    // Quadro da Obra-Alvo com Passe-Partout Neutro (16dp) + Plaquinha de Latão
                     Column(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1.30f),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
                         AtelierFrameBox(
                             isDarkTheme = isDarkTheme,
                             borderWidth = 5.5.dp,
-                            shadowElevation = 12.dp,
-                            shadowOffsetX = 0.dp,
-                            shadowOffsetY = 6.dp,
-                            shadowAlpha = if (isDarkTheme) 0.72f else 0.34f,
-                            innerShadowStrength = 0.40f,
+                            shadowElevation = 13.dp,
+                            shadowOffsetX = 5.dp,
+                            shadowOffsetY = 8.dp,
+                            shadowAlpha = if (isDarkTheme) 0.74f else 0.34f,
+                            innerShadowStrength = 0.42f,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
@@ -283,23 +306,12 @@ fun GameplayScreen(
                             }
                         }
 
-                        Surface(
-                            color = surfacePillBg,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, colors.border),
-                            shadowElevation = 1.dp
-                        ) {
-                            Text(
-                                text = round.title.ifBlank { "Cor Alvo" },
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = plaqueNumColor,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
-                            )
-                        }
+                        AtelierTargetBrassPlaque(
+                            text = round.title.ifBlank { "Cor Alvo" }
+                        )
                     }
 
-                    // Tubo Esguio de Mistura (60fps zero-lag durante o arraste)
+                    // Tubo Impressionista de Tinta a Óleo (fundo vazio transparente exibindo o linho)
                     AtelierPaintTube(
                         palette = palette,
                         committedEntries = state.entries,
@@ -310,10 +322,12 @@ fun GameplayScreen(
                         isDarkTheme = isDarkTheme,
                         plaquePctColor = plaquePctColor,
                         surfacePillBg = surfacePillBg,
-                        modifier = Modifier.graphicsLayer {
-                            translationX = shakeOffset.value + capBumpOffset.value
-                            rotationZ = shakeRotation.value
-                        }
+                        modifier = Modifier
+                            .weight(0.84f)
+                            .graphicsLayer {
+                                translationX = shakeOffset.value + capBumpOffset.value
+                                rotationZ = shakeRotation.value
+                            }
                     )
                 }
 
@@ -335,7 +349,7 @@ fun GameplayScreen(
                 }
             }
 
-            // 3. FAIXA DE AÇÕES (Limpar + Botão Dourado Misturar)
+            // 3. FAIXA DE AÇÕES (Limpar + Botão Dourado Misturar com luz Topo-Esquerda)
             val totalFilled = state.entries.values.sum()
             Row(
                 modifier = Modifier
@@ -381,10 +395,22 @@ fun GameplayScreen(
                         .weight(1f)
                         .height(42.dp)
                         .alpha(if (mixEnabled) 1f else 0.45f)
+                        .shadow(
+                            elevation = if (mixEnabled) 6.dp else 0.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            ambientColor = Color(0x552D1C06),
+                            spotColor = Color(0x662D1C06)
+                        )
                         .clip(RoundedCornerShape(12.dp))
                         .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color(0xFFECD59C), Color(0xFFC8A04D))
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color(0xFFF0D9A0),
+                                    Color(0xFFD4AD5A),
+                                    Color(0xFFB38632)
+                                ),
+                                start = Offset(0f, 0f),
+                                end = Offset(320f, 120f)
                             )
                         )
                         .border(1.dp, Color(0xFF8C6A27), RoundedCornerShape(12.dp))
@@ -401,14 +427,13 @@ fun GameplayScreen(
                 }
             }
 
-            // 4. DOCK DE PIGMENTOS (Arraste ↑/↓ 60fps · Commit ao soltar)
+            // 4. GODÊ DE MADEIRA IMPRESSIONISTA (Tintas +16%, sem labels, % abaixo sumindo em 0%)
             AtelierPigmentDock(
                 palette = palette,
                 committedEntries = state.entries,
                 liveDragSwatchIdProvider = { liveDragSwatchId },
                 liveDragIntProvider = { liveDragInt },
-                plaqueNumColor = plaqueNumColor,
-                surfacePillBg = surfacePillBg,
+                isDarkTheme = isDarkTheme,
                 onLiveDragUpdate = { id, pctFloat, pctInt ->
                     liveDragSwatchId = id
                     liveDragFloat = pctFloat
@@ -462,6 +487,42 @@ fun GameplayScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AtelierTargetBrassPlaque(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .width(172.dp)
+            .height(32.dp)
+            .shadow(
+                elevation = 4.dp,
+                shape = RoundedCornerShape(16.dp),
+                ambientColor = Color(0x45180F06),
+                spotColor = Color(0x55180F06)
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.plaque_atelier_brass),
+            contentDescription = null,
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.fillMaxSize()
+        )
+        Text(
+            text = text.uppercase(),
+            color = Color(0xFF46300A),
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.1.sp,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 18.dp)
+        )
     }
 }
 
@@ -634,43 +695,26 @@ private fun AtelierPaintTube(
     surfacePillBg: Color,
     modifier: Modifier = Modifier
 ) {
-    val tubeShape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
-    val tubeBg = if (isDarkTheme) Color(0xDB1C1A18) else Color(0xD6FAF6EE)
-    val baseOutline = if (isDarkTheme) Color(0xFF8F743C) else Color(0xFFA68C53)
-
     Column(
-        modifier = modifier.width(66.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        // Tampinha de latão do tubo
         Box(
             modifier = Modifier
-                .width(26.dp)
-                .height(10.dp)
-                .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 1.dp, bottomEnd = 1.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color(0xFF8B6A28), Color(0xFFE5CB85), Color(0xFFB58D3C))
-                    )
-                )
-                .border(0.8.dp, Color(0x8C38260A), RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-        )
-
-        Box(
-            modifier = Modifier
-                .offset(y = (-1).dp)
-                .width(56.dp)
-                .height(198.dp)
-                .clip(tubeShape)
-                .background(tubeBg)
-                .border(2.dp, baseOutline, tubeShape)
+                .width(106.dp)
+                .aspectRatio(257f / 640f),
+            contentAlignment = Alignment.Center
         ) {
-            // Desenho direto no Canvas lendo o arraste só na fase de draw (zero recomposição!)
+            // 1) Janela transparente recortada — exibe o linho real quando vazia (Claro e Escuro)
             Canvas(modifier = Modifier.fillMaxSize()) {
+                val winLeft = size.width * 0.252f
+                val winTop = size.height * 0.274f
+                val winW = size.width * 0.492f
+                val winH = size.height * 0.369f
+
                 val dragId = liveDragSwatchIdProvider()
                 val dragPct = liveDragFloatProvider()
-                val w = size.width
-                val h = size.height
 
                 var totalSum = 0f
                 palette.forEach { swatch ->
@@ -683,73 +727,185 @@ private fun AtelierPaintTube(
                     is GameplayPhase.Mixing, is GameplayPhase.Finished -> (totalSum / 100f).coerceAtLeast(0.25f)
                     GameplayPhase.Selecting -> totalSum / 100f
                 }
-                val totalFillHeight = h * fillRatio
+                val totalFillHeight = winH * fillRatio
 
-                when (phase) {
-                    is GameplayPhase.Mixing -> {
-                        drawRect(
-                            color = phase.previewMixedColor.toComposeColor(),
-                            topLeft = Offset(0f, h - totalFillHeight),
-                            size = Size(w, totalFillHeight)
-                        )
-                    }
-                    is GameplayPhase.Finished -> {
-                        drawRect(
-                            color = phase.result.mixedColor.toComposeColor(),
-                            topLeft = Offset(0f, h - totalFillHeight),
-                            size = Size(w, totalFillHeight)
-                        )
-                    }
-                    GameplayPhase.Selecting -> {
-                        if (totalSum > 0f) {
-                            var currentBottom = h
-                            palette.forEach { swatch ->
-                                val pct = if (dragId == swatch.id) dragPct else (committedEntries[swatch.id]?.toFloat() ?: 0f)
-                                if (pct > 0f) {
-                                    val bandH = totalFillHeight * (pct / totalSum)
-                                    val topY = (currentBottom - bandH).coerceAtLeast(0f)
-                                    drawRect(
-                                        color = swatch.color.toComposeColor(),
-                                        topLeft = Offset(0f, topY),
-                                        size = Size(w, currentBottom - topY)
-                                    )
-                                    currentBottom = topY
+                clipRect(
+                    left = winLeft,
+                    top = winTop,
+                    right = winLeft + winW,
+                    bottom = winTop + winH
+                ) {
+                    when (phase) {
+                        is GameplayPhase.Mixing -> {
+                            val mixed = phase.previewMixedColor
+                            val topY = (winTop + winH) - totalFillHeight
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colorStops = arrayOf(
+                                        0.00f to mixed.shade(0.80f),
+                                        0.24f to mixed.shift(18, 16, 12),
+                                        0.68f to mixed.toComposeColor(),
+                                        1.00f to mixed.shade(0.74f)
+                                    ),
+                                    startX = winLeft,
+                                    endX = winLeft + winW
+                                ),
+                                topLeft = Offset(winLeft, topY),
+                                size = Size(winW, totalFillHeight)
+                            )
+                        }
+                        is GameplayPhase.Finished -> {
+                            val mixed = phase.result.mixedColor
+                            val topY = (winTop + winH) - totalFillHeight
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colorStops = arrayOf(
+                                        0.00f to mixed.shade(0.80f),
+                                        0.24f to mixed.shift(18, 16, 12),
+                                        0.68f to mixed.toComposeColor(),
+                                        1.00f to mixed.shade(0.74f)
+                                    ),
+                                    startX = winLeft,
+                                    endX = winLeft + winW
+                                ),
+                                topLeft = Offset(winLeft, topY),
+                                size = Size(winW, totalFillHeight)
+                            )
+                        }
+                        GameplayPhase.Selecting -> {
+                            if (totalSum > 0f) {
+                                var currentBottom = winTop + winH
+                                var drawnLayers = 0
+                                palette.forEach { swatch ->
+                                    val pct = if (dragId == swatch.id) {
+                                        dragPct
+                                    } else {
+                                        committedEntries[swatch.id]?.toFloat() ?: 0f
+                                    }
+                                    if (pct > 0.05f) {
+                                        val bandH = totalFillHeight * (pct / totalSum)
+                                        val topY = (currentBottom - bandH).coerceAtLeast(winTop)
+                                        val rgb = swatch.color
+
+                                        // Gradiente cilíndrico iluminado pela esquerda (luz Topo-Esquerda)
+                                        val paintBrush = Brush.horizontalGradient(
+                                            colorStops = arrayOf(
+                                                0.00f to rgb.shade(0.80f),
+                                                0.24f to rgb.shift(18, 16, 12),
+                                                0.68f to rgb.toComposeColor(),
+                                                1.00f to rgb.shade(0.74f)
+                                            ),
+                                            startX = winLeft,
+                                            endX = winLeft + winW
+                                        )
+
+                                        val bandPath = Path().apply {
+                                            moveTo(winLeft, currentBottom)
+                                            lineTo(winLeft, topY + 2f)
+                                            quadraticTo(
+                                                winLeft + winW * 0.35f, topY - 2f,
+                                                winLeft + winW * 0.68f, topY + 1.3f
+                                            )
+                                            quadraticTo(
+                                                winLeft + winW * 0.86f, topY + 2.2f,
+                                                winLeft + winW, topY + 0.5f
+                                            )
+                                            lineTo(winLeft + winW, currentBottom)
+                                            close()
+                                        }
+                                        drawPath(path = bandPath, brush = paintBrush)
+
+                                        if (bandH > 10f) {
+                                            val streak = if (rgb.isLight()) {
+                                                Color(0x24785F3C)
+                                            } else {
+                                                Color(0x36FFFAEB)
+                                            }
+                                            drawLine(
+                                                color = streak,
+                                                start = Offset(winLeft + 6f, topY + (bandH * 0.36f).coerceAtMost(7f)),
+                                                end = Offset(winLeft + winW - 6f, topY + (bandH * 0.42f).coerceAtMost(8f)),
+                                                strokeWidth = 2f,
+                                                cap = StrokeCap.Round
+                                            )
+                                        }
+
+                                        if (drawnLayers > 0) {
+                                            drawLine(
+                                                color = Color(0x33190E05),
+                                                start = Offset(winLeft, currentBottom),
+                                                end = Offset(winLeft + winW, currentBottom),
+                                                strokeWidth = 1f
+                                            )
+                                        }
+                                        currentBottom = topY
+                                        drawnLayers++
+                                    }
                                 }
                             }
                         }
                     }
+
+                    // Sombra interna da borda superior-esquerda da janela recortada
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                if (isDarkTheme) Color(0x6B000000) else Color(0x3D231608),
+                                Color.Transparent
+                            ),
+                            startY = winTop,
+                            endY = winTop + winH * 0.14f
+                        ),
+                        topLeft = Offset(winLeft, winTop),
+                        size = Size(winW, winH * 0.14f)
+                    )
                 }
             }
 
-            // Brilho sutil de vidro + marcações de escala (25%, 50%, 75%)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to Color.White.copy(alpha = 0.25f),
-                            0.25f to Color.White.copy(alpha = 0.05f),
-                            0.55f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.08f)
-                        )
-                    )
+            // 2) Drawable do tubo de tinta a óleo impressionista
+            Image(
+                painter = painterResource(id = R.drawable.tube_atelier_oil),
+                contentDescription = "Tubo de tinta a óleo",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize()
             )
-            val tickColor = if (isDarkTheme) Color(0x4DEDD59B) else Color(0x596E5118)
-            Column(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .padding(vertical = 46.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.End
-            ) {
-                Box(Modifier.width(9.dp).height(1.dp).background(tickColor))
-                Box(Modifier.width(9.dp).height(1.dp).background(tickColor))
-                Box(Modifier.width(9.dp).height(1.dp).background(tickColor))
+
+            // 3) Reflexo cilíndrico sutil + marcações de escala (25%, 50%, 75%)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val winLeft = size.width * 0.2568f
+                val winTop = size.height * 0.2781f
+                val winW = size.width * 0.4825f
+                val winH = size.height * 0.3610f
+
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0.00f to Color(0x30191006),
+                            0.18f to Color(0x34FFFFFF),
+                            0.44f to Color(0x0AFFFFFF),
+                            0.76f to Color(0x0A000000),
+                            1.00f to Color(0x3A140C05)
+                        ),
+                        startX = winLeft,
+                        endX = winLeft + winW
+                    ),
+                    topLeft = Offset(winLeft, winTop),
+                    size = Size(winW, winH),
+                    cornerRadius = CornerRadius(6f, 6f)
+                )
+
+                val tickColor = if (isDarkTheme) Color(0x6BEDD59B) else Color(0x7A412D10)
+                listOf(0.25f to 6f, 0.50f to 10f, 0.75f to 6f).forEach { (frac, len) ->
+                    val y = winTop + winH * frac
+                    drawLine(
+                        color = tickColor,
+                        start = Offset(winLeft + winW - len - 2f, y),
+                        end = Offset(winLeft + winW - 2f, y),
+                        strokeWidth = 1.4f
+                    )
+                }
             }
         }
-
-        Spacer(Modifier.height(6.dp))
 
         TubeTotalBadge(
             palette = palette,
@@ -784,7 +940,7 @@ private fun TubeTotalBadge(
                 .clip(CircleShape)
                 .background(Brush.verticalGradient(listOf(Color(0xFFECD59C), Color(0xFFC8A04D))))
                 .border(1.dp, Color(0xFF8C6A27), CircleShape)
-                .padding(horizontal = 9.dp, vertical = 2.dp)
+                .padding(horizontal = 10.dp, vertical = 3.dp)
         ) {
             Text(
                 text = "100%",
@@ -805,7 +961,7 @@ private fun TubeTotalBadge(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = plaquePctColor,
-                modifier = Modifier.padding(horizontal = 9.dp, vertical = 2.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
             )
         }
     }
@@ -817,62 +973,156 @@ private fun AtelierPigmentDock(
     committedEntries: Map<String, Int>,
     liveDragSwatchIdProvider: () -> String?,
     liveDragIntProvider: () -> Int,
-    plaqueNumColor: Color,
-    surfacePillBg: Color,
+    isDarkTheme: Boolean,
     onLiveDragUpdate: (String?, Float, Int) -> Unit,
     onCommitSwatchPercent: (String, Int) -> Unit,
     onHitCap: () -> Unit
 ) {
-    val colors = GameTheme.colors
     val context = LocalContext.current
     val density = LocalDensity.current
     val fullRangePx = with(density) { 180.dp.toPx() }
     val latestCommitted by rememberUpdatedState(committedEntries)
 
-    Surface(
-        color = surfacePillBg,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, colors.border),
-        shadowElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth()
+    val dockShape = RoundedCornerShape(
+        topStart = 18.dp,
+        topEnd = 18.dp,
+        bottomStart = 24.dp,
+        bottomEnd = 24.dp
+    )
+    val woodRes = if (isDarkTheme) {
+        R.drawable.palette_atelier_wood_dark
+    } else {
+        R.drawable.palette_atelier_wood_light
+    }
+
+    val activeDragId = liveDragSwatchIdProvider()
+    val activeDragPct = liveDragIntProvider()
+    val activeSwatch = palette.firstOrNull { it.id == activeDragId }
+    val liveTotal = palette.sumOf { s ->
+        if (activeDragId == s.id) activeDragPct else (committedEntries[s.id] ?: 0)
+    }.coerceIn(0, 100)
+    val remaining = (100 - liveTotal).coerceAtLeast(0)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(
+                elevation = if (isDarkTheme) 12.dp else 7.dp,
+                shape = dockShape,
+                ambientColor = Color(0x66160B03),
+                spotColor = Color(0x88160B03)
+            )
+            .clip(dockShape)
+            .border(
+                width = 1.5.dp,
+                color = if (isDarkTheme) Color(0x6BD4AD66) else Color(0x8592622A),
+                shape = dockShape
+            )
     ) {
+        // Madeira impressionista do godê (clara no Claro, nogueira no Escuro)
+        Image(
+            painter = painterResource(id = woodRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize()
+        )
+
+        // Iluminação unificada vinda do canto superior esquerdo
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.linearGradient(
+                        colors = if (isDarkTheme) {
+                            listOf(
+                                Color(0x29FFEABE),
+                                Color(0x241C0F05),
+                                Color(0x800C0602)
+                            )
+                        } else {
+                            listOf(
+                                Color(0x47FFF8E4),
+                                Color(0x0AB9884A),
+                                Color(0x3D623C16)
+                            )
+                        }
+                    )
+                )
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 34.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val activeDragId = liveDragSwatchIdProvider()
-            val activeDragPct = liveDragIntProvider()
-            val activeSwatch = palette.firstOrNull { it.id == activeDragId }
-            val headerHint = if (activeSwatch != null) {
-                "${activeSwatch.name} · $activeDragPct%"
-            } else {
-                "Arraste ↑ para adicionar · ↓ para reduzir (cap 100%)"
+            // Cabeçalho discreto com plaquinhas foscas secundárias
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (isDarkTheme) Color(0x7A140B04) else Color(0x8FFAF2E0),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDarkTheme) Color(0x2EE2BC6E) else Color(0x3891622A)
+                    )
+                ) {
+                    Text(
+                        text = if (activeSwatch != null) {
+                            "${activeSwatch.name} · $activeDragPct%"
+                        } else {
+                            "Arraste ↑ / ↓ na tinta"
+                        },
+                        color = if (isDarkTheme) Color(0xFFEAD8B8) else Color(0xFF4D3012),
+                        fontSize = 10.sp,
+                        fontWeight = if (activeSwatch != null) FontWeight.Bold else FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (isDarkTheme) Color(0x94180C04) else Color(0xADFAF0DA),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isDarkTheme) Color(0x52E2BC6E) else Color(0x6191622A)
+                    )
+                ) {
+                    Text(
+                        text = if (remaining == 0) "Cheio (100%)" else "Livre: $remaining%",
+                        color = if (isDarkTheme) Color(0xFFF1D494) else Color(0xFF4A2E10),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                    )
+                }
             }
-            Text(
-                text = headerHint,
-                fontSize = 10.5.sp,
-                fontWeight = if (activeSwatch != null) FontWeight.Bold else FontWeight.Medium,
-                color = if (activeSwatch != null) plaqueNumColor else colors.textSecondary
-            )
 
-            Spacer(Modifier.height(8.dp))
-
+            // Linha de tintas impressionistas (+16% maiores, sem labels, % abaixo sumindo em 0%)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.Bottom
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.Top
             ) {
-                palette.forEach { swatch ->
+                palette.forEachIndexed { index, swatch ->
                     val isBeingDragged = activeDragId == swatch.id
                     val pct = if (isBeingDragged) activeDragPct else (committedEntries[swatch.id] ?: 0)
                     val hasDose = pct > 0
-                    val arrowColor = if (swatch.color.isLight()) Color(0xFF4A3714) else Color(0xFFFAF6EE)
+                    val dabScale by animateFloatAsState(
+                        targetValue = if (isBeingDragged) 1.10f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "dabScale_${swatch.id}"
+                    )
 
                     Column(
                         modifier = Modifier
                             .weight(1f)
+                            .semantics { contentDescription = swatch.name }
                             .pointerInput(swatch.id) {
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -921,7 +1171,9 @@ private fun AtelierPigmentDock(
                                         val deltaY = startY - change.position.y
                                         if (abs(deltaY) > 10f) dragged = true
 
-                                        val rawFloat = startPct + (deltaY / fullRangePx) * 100f
+                                        // Arraste para baixo 1.45x mais ágil para zerar a tinta sem encostar na borda do celular
+                                        val effectiveDeltaY = if (deltaY < 0f) deltaY * 1.45f else deltaY
+                                        val rawFloat = startPct + (effectiveDeltaY / fullRangePx) * 100f
                                         if (rawFloat > maxAllowed && !hitCapFlag) {
                                             hitCapFlag = true
                                             onHitCap()
@@ -946,59 +1198,259 @@ private fun AtelierPigmentDock(
                                 }
                             },
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            text = if (hasDose) "$pct%" else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = plaqueNumColor,
-                            modifier = Modifier.height(14.dp)
-                        )
-
+                        // Cavidade escavada + tinta impressionista (60.dp)
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
+                                .size(60.dp)
                                 .graphicsLayer {
-                                    scaleX = if (isBeingDragged) 1.08f else 1f
-                                    scaleY = if (isBeingDragged) 1.08f else 1f
-                                    translationY = if (isBeingDragged) -6f else 0f
-                                }
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(swatch.color.toComposeColor())
-                                .border(
-                                    width = if (isBeingDragged || hasDose) 2.dp else 1.5.dp,
-                                    color = when {
-                                        isBeingDragged -> Color(0xFFE5CB85)
-                                        hasDose -> Color(0xFFC59B43)
-                                        else -> Color(0x738A6C2A)
-                                    },
-                                    shape = RoundedCornerShape(11.dp)
-                                )
-                                .padding(bottom = 4.dp),
-                            contentAlignment = Alignment.BottomCenter
+                                    scaleX = dabScale
+                                    scaleY = dabScale
+                                    translationY = if (isBeingDragged) -4f else 0f
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = if (hasDose) "↕" else "↑",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = arrowColor.copy(alpha = 0.80f)
+                            ImpressionistPaintWell(
+                                rgb = swatch.color,
+                                seedIndex = index,
+                                isSelected = isBeingDragged || hasDose,
+                                isBeingDragged = isBeingDragged,
+                                isDarkTheme = isDarkTheme,
+                                modifier = Modifier.fillMaxSize()
                             )
+
+                            if (isBeingDragged || hasDose) {
+                                Text(
+                                    text = "↕",
+                                    color = if (swatch.color.isLight()) Color(0xE03D2A10) else Color(0xE8FFF7E8),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
 
-                        Text(
-                            text = swatch.name.take(4),
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textSecondary,
-                            maxLines = 1
-                        )
+                        // Porcentagem ABAIXO da tinta (some em 0%, preservando espaço de arraste para baixo)
+                        Box(
+                            modifier = Modifier
+                                .height(19.dp)
+                                .alpha(if (hasDose || isBeingDragged) 1f else 0f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = when {
+                                    isBeingDragged -> Color(0xFFC5932F)
+                                    isDarkTheme -> Color(0xD9180E05)
+                                    else -> Color(0xFF5B3A14)
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        isBeingDragged -> Color(0xFFFFF1C9)
+                                        isDarkTheme -> Color(0x8CEBC67A)
+                                        else -> Color(0xFF8C6026)
+                                    }
+                                ),
+                                modifier = Modifier.height(19.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 7.dp)
+                                ) {
+                                    Text(
+                                        text = "$pct%",
+                                        color = when {
+                                            isBeingDragged -> Color(0xFF1F1305)
+                                            isDarkTheme -> Color(0xFFF4DCA1)
+                                            else -> Color(0xFFFFF8EA)
+                                        },
+                                        style = TextStyle(
+                                            fontSize = 10.sp,
+                                            lineHeight = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                            lineHeightStyle = LineHeightStyle(
+                                                alignment = LineHeightStyle.Alignment.Center,
+                                                trim = LineHeightStyle.Trim.Both
+                                            )
+                                        ),
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ImpressionistPaintWell(
+    rgb: ColorRgb,
+    seedIndex: Int,
+    isSelected: Boolean,
+    isBeingDragged: Boolean,
+    isDarkTheme: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val radius = minOf(w, h) * 0.47f
+        val center = Offset(w / 2f, h / 2f)
+
+        // 1) Cavidade escavada na madeira com luz unificada do canto superior esquerdo
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = if (isDarkTheme) {
+                    listOf(Color(0x4D38200C), Color(0x9E120802), Color.Transparent)
+                } else {
+                    listOf(Color(0x24B08048), Color(0x4D845626), Color.Transparent)
+                },
+                center = Offset(w * 0.58f, h * 0.60f),
+                radius = radius * 1.06f
+            ),
+            radius = radius,
+            center = center
+        )
+
+        // Sombra interna no arco superior-esquerdo do buraquinho
+        drawArc(
+            color = if (isDarkTheme) Color(0xA6080301) else Color(0x5C5C3612),
+            startAngle = 145f,
+            sweepAngle = 160f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius + 2f, center.y - radius + 2f),
+            size = Size((radius - 2f) * 2f, (radius - 2f) * 2f),
+            style = Stroke(width = 3.2f, cap = StrokeCap.Round)
+        )
+
+        // Reflexo suave no arco inferior-direito da cavidade
+        drawArc(
+            color = if (isDarkTheme) Color(0x29FFE2B0) else Color(0x70FFF8E4),
+            startAngle = 330f,
+            sweepAngle = 115f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius + 2f, center.y - radius + 2f),
+            size = Size((radius - 2f) * 2f, (radius - 2f) * 2f),
+            style = Stroke(width = 2.0f, cap = StrokeCap.Round)
+        )
+
+        // Halo dourado quando ativa ou sendo arrastada
+        if (isSelected) {
+            drawCircle(
+                color = when {
+                    isBeingDragged -> Color(0xFFF5D88A)
+                    isDarkTheme -> Color(0xCCE5C474)
+                    else -> Color(0xCC7A5214)
+                },
+                radius = radius,
+                center = center,
+                style = Stroke(width = (if (isBeingDragged) 2.5.dp else 1.8.dp).toPx())
+            )
+        }
+
+        // 2) Tinta a óleo impressionista (pinceladas soltas com luz Topo-Esquerda)
+        val isLight = rgb.isLight()
+        val baseDark = rgb.shade(0.75f)
+        val midColor = rgb.toComposeColor()
+        val sunlitImpasto = if (isLight) {
+            rgb.shift(10, 8, 4)
+        } else {
+            rgb.shift(34, 28, 18)
+        }
+        val bristleStreak = if (isLight) {
+            Color(0x47827056)
+        } else {
+            rgb.shift(52, 44, 30)
+        }
+
+        val dabR = radius * 0.81f
+
+        // Sombra projetada da gota para baixo-direita
+        drawCircle(
+            color = Color(0x4A2A1606),
+            radius = dabR * 0.96f,
+            center = Offset(center.x + 2.5f, center.y + 3.5f)
+        )
+
+        // Base orgânica com leve variação por cor
+        val tilt = when (seedIndex % 5) {
+            0 -> -10f; 1 -> 8f; 2 -> -6f; 3 -> 11f; else -> -8f
+        }
+        rotate(degrees = tilt, pivot = center) {
+            drawOval(
+                color = baseDark,
+                topLeft = Offset(center.x - dabR * 1.03f, center.y - dabR * 0.94f),
+                size = Size(dabR * 2.06f, dabR * 1.90f)
+            )
+        }
+
+        // Corpo principal da tinta deslocado sutilmente para a luz (topo-esquerda)
+        drawOval(
+            color = midColor,
+            topLeft = Offset(center.x - dabR * 0.96f, center.y - dabR * 0.94f),
+            size = Size(dabR * 1.88f, dabR * 1.82f)
+        )
+
+        // Pincelada iluminada no arco superior-esquerdo (impasto fosco/acetinado)
+        val highlightPath = Path().apply {
+            moveTo(center.x - dabR * 0.68f, center.y + dabR * 0.05f)
+            quadraticTo(
+                center.x - dabR * 0.45f, center.y - dabR * 0.68f,
+                center.x + dabR * 0.48f, center.y - dabR * 0.48f
+            )
+        }
+        drawPath(
+            path = highlightPath,
+            color = sunlitImpasto.copy(alpha = 0.90f),
+            style = Stroke(width = dabR * 0.34f, cap = StrokeCap.Round)
+        )
+
+        // Pincelada intermediária cruzada
+        val midStrokePath = Path().apply {
+            moveTo(center.x - dabR * 0.50f, center.y + dabR * 0.34f)
+            quadraticTo(
+                center.x + dabR * 0.02f, center.y + dabR * 0.02f,
+                center.x + dabR * 0.58f, center.y + dabR * 0.16f
+            )
+        }
+        drawPath(
+            path = midStrokePath,
+            color = sunlitImpasto.copy(alpha = 0.50f),
+            style = Stroke(width = dabR * 0.16f, cap = StrokeCap.Round)
+        )
+
+        // Vinco sombreado no arco inferior-direito
+        val shadowCreasePath = Path().apply {
+            moveTo(center.x - dabR * 0.28f, center.y + dabR * 0.68f)
+            quadraticTo(
+                center.x + dabR * 0.44f, center.y + dabR * 0.72f,
+                center.x + dabR * 0.72f, center.y + dabR * 0.08f
+            )
+        }
+        drawPath(
+            path = shadowCreasePath,
+            color = baseDark.copy(alpha = 0.80f),
+            style = Stroke(width = dabR * 0.18f, cap = StrokeCap.Round)
+        )
+
+        // Ranhura fina de cerda no topo-esquerdo
+        val bristlePath = Path().apply {
+            moveTo(center.x - dabR * 0.52f, center.y - dabR * 0.18f)
+            quadraticTo(
+                center.x - dabR * 0.22f, center.y - dabR * 0.58f,
+                center.x + dabR * 0.30f, center.y - dabR * 0.52f
+            )
+        }
+        drawPath(
+            path = bristlePath,
+            color = bristleStreak.copy(alpha = 0.58f),
+            style = Stroke(width = dabR * 0.09f, cap = StrokeCap.Round)
+        )
     }
 }
 
@@ -1228,7 +1680,6 @@ private fun paintEdgeY(
     progress: Float,
     sweepPhase: Double
 ): Float {
-    // Sobe até 1.06 para cobrir 100% da borda superior antes da animação acabar (zero snap!)
     val baseTopY = h * (1f - progress * 1.03f)
     val damp = (1f - progress).coerceIn(0f, 1f)
     val wave = (
