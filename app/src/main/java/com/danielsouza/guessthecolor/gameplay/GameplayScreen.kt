@@ -185,6 +185,7 @@ fun GameplayScreen(
     val shouldAutoShowStory = state.mode == GamePlayMode.STORY && hasStory
     var showStoryDialog by remember(artwork?.id, state.mode) { mutableStateOf(false) }
     var hasDismissedInitialStory by remember(artwork?.id, state.mode) { mutableStateOf(!shouldAutoShowStory) }
+    var storyModalIsFirstOpen by remember(artwork?.id, state.mode) { mutableStateOf(shouldAutoShowStory) }
 
     LaunchedEffect(artwork?.id, state.mode, shouldAutoShowStory) {
         if (shouldAutoShowStory && !hasDismissedInitialStory) {
@@ -374,7 +375,10 @@ fun GameplayScreen(
                         AtelierTargetBrassPlaque(
                             text = artwork?.title ?: round.title.ifBlank { "Cor Alvo" },
                             onClick = if (hasStory) {
-                                { showStoryDialog = true }
+                                {
+                                    storyModalIsFirstOpen = false
+                                    showStoryDialog = true
+                                }
                             } else null
                         )
 
@@ -604,7 +608,7 @@ fun GameplayScreen(
                 AtelierArtworkStoryCard(
                     artwork = artwork,
                     isDarkTheme = isDarkTheme,
-                    isFirstOpen = !hasDismissedInitialStory,
+                    isFirstOpen = storyModalIsFirstOpen,
                     onDismiss = dismissStory
                 )
             }
