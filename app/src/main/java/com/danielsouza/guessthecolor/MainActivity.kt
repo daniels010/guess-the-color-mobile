@@ -1,7 +1,9 @@
 package com.danielsouza.guessthecolor
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -20,13 +22,21 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.*
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.core.view.WindowCompat
+import com.danielsouza.guessthecolor.core.catalog.ArtPeriodId
+import com.danielsouza.guessthecolor.core.catalog.ArtworkCatalog
 import com.danielsouza.guessthecolor.core.datalocal.LevelProgressEntity
 import com.danielsouza.guessthecolor.core.datalocal.LocalGameRepository
 import com.danielsouza.guessthecolor.core.domain.contract.RoundResultSink
@@ -37,25 +47,28 @@ import com.danielsouza.guessthecolor.core.engine.CieLabAccuracyCalculator
 import com.danielsouza.guessthecolor.core.engine.LocalBaselineRoundSource
 import com.danielsouza.guessthecolor.core.engine.SubtractiveColorMixer
 import com.danielsouza.guessthecolor.core.engine.TimeFloorScoringStrategy
+import com.danielsouza.guessthecolor.gameplay.GamePlayMode
 import com.danielsouza.guessthecolor.gameplay.GameplayController
 import com.danielsouza.guessthecolor.gameplay.GameplayScreen
 import com.danielsouza.guessthecolor.ui.screens.LevelsScreen
 import com.danielsouza.guessthecolor.ui.screens.MenuScreen
 import com.danielsouza.guessthecolor.ui.screens.RankingScreen
 import com.danielsouza.guessthecolor.ui.screens.SplashScreen
+import com.danielsouza.guessthecolor.ui.screens.StoryPeriodsScreen
 import com.danielsouza.guessthecolor.ui.theme.GameTheme
 import com.danielsouza.guessthecolor.ui.theme.GuessTheColorGameTheme
 import kotlinx.coroutines.launch
-import android.os.Build
-import androidx.activity.SystemBarStyle
 
 private sealed interface AppScreen {
     val depth: Int
 
     data object Menu : AppScreen { override val depth = 0 }
-    data object Levels : AppScreen { override val depth = 1 }
+    data object StoryPeriods : AppScreen { override val depth = 1 }
     data object Ranking : AppScreen { override val depth = 1 }
-    data class Gameplay(val levelNumber: Int) : AppScreen { override val depth = 2 }
+    data class PeriodLevels(val period: ArtPeriodId) : AppScreen { override val depth = 2 }
+    data class Gameplay(val mode: GamePlayMode, val period: ArtPeriodId? = null) : AppScreen {
+        override val depth = 3
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -109,20 +122,28 @@ class MainActivity : ComponentActivity() {
 
                 LaunchedEffect(Unit) { refreshData() }
 
-                val controller = remember {
+                val controllerRef = remember { arrayOfNulls<GameplayController>(1) }
+                val gameplayController = remember {
                     val mixer = SubtractiveColorMixer()
                     val resultSink = object : RoundResultSink {
                         override suspend fun submitResult(round: RoundConfig, result: MixResult) {
-                            repository.recordLevelResult(
-                                levelNumber = round.levelNumber,
-                                accuracyPercent = result.accuracyPercent,
-                                score = result.score,
-                                passed = result.passed
-                            )
+                            val activeMode = controllerRef[0]?.uiState?.value?.mode ?: GamePlayMode.STORY
+                            if (activeMode == GamePlayMode.STORY) {
+                                repository.recordLevelResult(
+                                    levelNumber = round.levelNumber,
+                                    accuracyPercent = result.accuracyPercent,
+                                    score = result.score,
+                                    passed = result.passed
+                                )
+                            }
                             if (result.passed) {
                                 repository.saveScore(
                                     MatchScoreRecord(
-                                        modeId = round.modeConfig.modeId,
+                                        modeId = if (activeMode == GamePlayMode.MULTIPLAYER) {
+                                            "multiplayer"
+                                        } else {
+                                            round.modeConfig.modeId
+                                        },
                                         levelNumber = round.levelNumber,
                                         accuracyPercent = result.accuracyPercent,
                                         remainingSeconds = result.remainingSeconds,
@@ -135,25 +156,21 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     GameplayController(
+                        appContext = applicationContext,
                         roundSource = LocalBaselineRoundSource(mixer),
                         mixer = mixer,
                         accuracyCalculator = CieLabAccuracyCalculator(),
                         scoringStrategy = TimeFloorScoringStrategy(),
                         scope = scope,
                         resultSink = resultSink
-                    )
+                    ).also { controllerRef[0] = it }
                 }
-
-                val nextUnlockedLevel = ((progressMap.values
-                    .filter { it.completed }
-                    .maxOfOrNull { it.levelNumber } ?: 0) + 1).coerceAtMost(15)
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(GameTheme.colors.background)
                 ) {
-                    // Fundo de tela de linho global (troca suave entre Claro e Escuro)
                     Crossfade(
                         targetState = isDarkTheme,
                         animationSpec = tween(durationMillis = 350),
@@ -169,7 +186,6 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    // Transição Material 3 Shared Axis X deslizando sobre o linho fixo
                     AnimatedContent(
                         targetState = currentScreen,
                         modifier = Modifier.fillMaxSize(),
@@ -191,20 +207,19 @@ class MainActivity : ComponentActivity() {
                     ) { screen ->
                         when (screen) {
                             AppScreen.Menu -> MenuScreen(
-                                nextUnlockedLevel = nextUnlockedLevel,
                                 isDarkTheme = isDarkTheme,
                                 onToggleTheme = {
                                     val next = !isDarkTheme
                                     darkThemeOverride = next
                                     prefs.edit().putBoolean("dark_theme", next).apply()
                                 },
-                                onPlayClick = {
-                                    controller.loadLevel(nextUnlockedLevel)
-                                    currentScreen = AppScreen.Gameplay(nextUnlockedLevel)
-                                },
-                                onLevelsClick = {
+                                onStoryModeClick = {
                                     scope.launch { refreshData() }
-                                    currentScreen = AppScreen.Levels
+                                    currentScreen = AppScreen.StoryPeriods
+                                },
+                                onMultiplayerClick = {
+                                    gameplayController.loadMultiplayerRound()
+                                    currentScreen = AppScreen.Gameplay(GamePlayMode.MULTIPLAYER)
                                 },
                                 onRankingClick = {
                                     scope.launch { refreshData() }
@@ -212,16 +227,32 @@ class MainActivity : ComponentActivity() {
                                 }
                             )
 
-                            AppScreen.Levels -> {
+                            AppScreen.StoryPeriods -> {
                                 BackHandler { currentScreen = AppScreen.Menu }
-                                LevelsScreen(
-                                    totalLevels = 15,
+                                StoryPeriodsScreen(
                                     progressMap = progressMap,
-                                    onLevelSelected = { level ->
-                                        controller.loadLevel(level)
-                                        currentScreen = AppScreen.Gameplay(level)
+                                    onPeriodSelected = { period ->
+                                        scope.launch { refreshData() }
+                                        currentScreen = AppScreen.PeriodLevels(period)
                                     },
                                     onBack = { currentScreen = AppScreen.Menu }
+                                )
+                            }
+
+                            is AppScreen.PeriodLevels -> {
+                                BackHandler { currentScreen = AppScreen.StoryPeriods }
+                                LevelsScreen(
+                                    period = screen.period,
+                                    artworks = ArtworkCatalog.storyArtworksByPeriod(screen.period),
+                                    progressMap = progressMap,
+                                    onArtworkSelected = { artwork ->
+                                        gameplayController.loadStoryArtwork(artwork)
+                                        currentScreen = AppScreen.Gameplay(
+                                            mode = GamePlayMode.STORY,
+                                            period = screen.period
+                                        )
+                                    },
+                                    onBack = { currentScreen = AppScreen.StoryPeriods }
                                 )
                             }
 
@@ -234,16 +265,18 @@ class MainActivity : ComponentActivity() {
                             }
 
                             is AppScreen.Gameplay -> {
-                                BackHandler {
+                                val exitAction = {
                                     scope.launch { refreshData() }
-                                    currentScreen = AppScreen.Menu
-                                }
-                                GameplayScreen(
-                                    controller = controller,
-                                    onBackToMenu = {
-                                        scope.launch { refreshData() }
-                                        currentScreen = AppScreen.Menu
+                                    currentScreen = if (screen.mode == GamePlayMode.STORY && screen.period != null) {
+                                        AppScreen.PeriodLevels(screen.period)
+                                    } else {
+                                        AppScreen.Menu
                                     }
+                                }
+                                BackHandler(onBack = exitAction)
+                                GameplayScreen(
+                                    controller = gameplayController,
+                                    onBackToMenu = exitAction
                                 )
                             }
                         }

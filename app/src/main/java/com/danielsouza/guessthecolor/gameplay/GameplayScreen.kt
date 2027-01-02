@@ -8,6 +8,7 @@ import android.os.VibratorManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,6 +29,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -49,7 +52,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,8 +67,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -88,27 +90,36 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.danielsouza.guessthecolor.R
+import com.danielsouza.guessthecolor.core.catalog.ArtworkInfo
 import com.danielsouza.guessthecolor.core.domain.model.ColorRgb
 import com.danielsouza.guessthecolor.core.domain.model.ColorSwatch
-import com.danielsouza.guessthecolor.core.domain.model.TargetShape
 import com.danielsouza.guessthecolor.ui.components.AtelierFrameBox
 import com.danielsouza.guessthecolor.ui.screens.GalleryBrassHeaderPlaque
 import com.danielsouza.guessthecolor.ui.theme.GameTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import androidx.compose.ui.text.PlatformTextStyle
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.LineHeightStyle
+
+// Geometria calibrada do drawable loupe_atelier_brass.png (640x661)
+private const val LOUPE_ASPECT = 640f / 661f
+private const val LOUPE_LENS_CX = 0.3837f
+private const val LOUPE_LENS_CY = 0.3716f
+private const val LOUPE_LENS_R = 0.3267f
 
 private fun ColorRgb.toComposeColor(): Color = Color(r, g, b)
 
@@ -159,6 +170,8 @@ fun GameplayScreen(
     val isDarkTheme = colors.background.luminance() < 0.5f
     val state by controller.uiState.collectAsState()
     val round = state.round ?: return
+    val artwork = state.artwork
+    val sampledPoint = state.sampledPoint
     val palette = round.modeConfig.palette
 
     val plaqueNumColor = if (isDarkTheme) Color(0xFFEDD59B) else Color(0xFF6E5118)
@@ -213,11 +226,16 @@ fun GameplayScreen(
         }
     }
 
+    val headerTitle = if (state.mode == GamePlayMode.MULTIPLAYER) {
+        "Multiplayer"
+    } else {
+        "Fase ${artwork?.phaseNumber ?: round.levelNumber}"
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                // Iluminação unificada da galeria vinda do canto superior esquerdo
                 drawRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -246,9 +264,9 @@ fun GameplayScreen(
                 .systemBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
-            // 1. TOP HUD (Plaquinha de Latão centralizada + Cronômetro + Barra de Tempo)
+            // 1. TOP HUD
             AtelierTopHud(
-                levelNumber = round.levelNumber,
+                headerTitle = headerTitle,
                 remainingSeconds = state.remainingSeconds,
                 timeLimitSeconds = round.modeConfig.timeLimitSeconds,
                 potentialMaxScore = state.potentialMaxScore,
@@ -259,7 +277,7 @@ fun GameplayScreen(
                 onBackToMenu = onBackToMenu
             )
 
-            // 2. PALCO CENTRAL (Obra-Alvo +5% + Tubo de Tinta a Óleo Impressionista)
+            // 2. PALCO CENTRAL: Obra Real + Lupa Impressionista (Opção B) & Tubo em harmonia vertical A == B
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -272,13 +290,13 @@ fun GameplayScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Quadro da Obra-Alvo com Passe-Partout Neutro (16dp) + Plaquinha de Latão
+                    // Coluna Esquerda: Quadro Barroco + Lupa + Plaquinha + Autor · Ano
                     Column(
-                        modifier = Modifier.weight(1.30f),
+                        modifier = Modifier.weight(1.36f),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         AtelierFrameBox(
                             isDarkTheme = isDarkTheme,
@@ -292,26 +310,42 @@ fun GameplayScreen(
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(Color(0xFFFAF6EE))
-                                    .padding(16.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                TargetShapeBox(
-                                    shape = round.shape,
-                                    color = round.targetColor.toComposeColor()
-                                )
-                            }
+                            ArtworkLoupeStage(
+                                drawableRes = artwork?.drawableRes ?: R.drawable.art_starry_night,
+                                artworkTitle = artwork?.title ?: round.title,
+                                targetColor = round.targetColor.toComposeColor(),
+                                normX = sampledPoint?.normX ?: 0.5f,
+                                normY = sampledPoint?.normY ?: 0.5f,
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
 
                         AtelierTargetBrassPlaque(
-                            text = round.title.ifBlank { "Cor Alvo" }
+                            text = artwork?.title ?: round.title.ifBlank { "Cor Alvo" }
                         )
+
+                        if (artwork != null) {
+                            Text(
+                                text = artwork.subtitleLine,
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    lineHeight = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textSecondary,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                    lineHeightStyle = LineHeightStyle(
+                                        alignment = LineHeightStyle.Alignment.Center,
+                                        trim = LineHeightStyle.Trim.Both
+                                    )
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
 
-                    // Tubo Impressionista de Tinta a Óleo (fundo vazio transparente exibindo o linho)
+                    // Coluna Direita: Tubo Impressionista alinhado verticalmente (A == B)
                     AtelierPaintTube(
                         palette = palette,
                         committedEntries = state.entries,
@@ -323,7 +357,8 @@ fun GameplayScreen(
                         plaquePctColor = plaquePctColor,
                         surfacePillBg = surfacePillBg,
                         modifier = Modifier
-                            .weight(0.84f)
+                            .weight(0.76f)
+                            .offset(y = (-1.5).dp)
                             .graphicsLayer {
                                 translationX = shakeOffset.value + capBumpOffset.value
                                 rotationZ = shakeRotation.value
@@ -349,7 +384,7 @@ fun GameplayScreen(
                 }
             }
 
-            // 3. FAIXA DE AÇÕES (Limpar + Botão Dourado Misturar com luz Topo-Esquerda)
+            // 3. FAIXA DE AÇÕES (Limpar + Botão Dourado Misturar)
             val totalFilled = state.entries.values.sum()
             Row(
                 modifier = Modifier
@@ -427,7 +462,7 @@ fun GameplayScreen(
                 }
             }
 
-            // 4. GODÊ DE MADEIRA IMPRESSIONISTA (Tintas +16%, sem labels, % abaixo sumindo em 0%)
+            // 4. GODÊ DE MADEIRA IMPRESSIONISTA
             AtelierPigmentDock(
                 palette = palette,
                 committedEntries = state.entries,
@@ -477,13 +512,248 @@ fun GameplayScreen(
         ) {
             if (finishedPhase != null) {
                 AtelierResultModal(
+                    mode = state.mode,
+                    artwork = artwork,
                     targetColor = round.targetColor,
+                    palette = palette,
+                    usedEntries = state.entries,
                     phase = finishedPhase,
                     isDarkTheme = isDarkTheme,
-                    hasNextLevel = round.levelNumber < state.totalRounds,
-                    onRetry = { controller.loadLevel(round.levelNumber) },
-                    onNext = { controller.loadLevel(round.levelNumber + 1) },
+                    hasNextRound = state.hasNextRound,
+                    onRetry = { controller.retryCurrentRound() },
+                    onNext = { controller.loadNextRound() },
                     onBackToMenu = onBackToMenu
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtworkLoupeStage(
+    drawableRes: Int,
+    artworkTitle: String,
+    targetColor: Color,
+    normX: Float,
+    normY: Float,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    var isPeeking by remember { mutableStateOf(false) }
+
+    // Estados da animação de varredura/busca da lupa ao iniciar cada rodada
+    val scanX = remember { Animatable(0.24f) }
+    val scanY = remember { Animatable(0.28f) }
+    val introProgress = remember { Animatable(1f) } // 1f = lupa buscando na obra, 0f = estacionada no centro
+    val lockPulse = remember { Animatable(0f) }
+    var isScanning by remember { mutableStateOf(true) }
+
+    val clampedTargetX = normX.coerceIn(0.12f, 0.88f)
+    val clampedTargetY = normY.coerceIn(0.12f, 0.88f)
+
+    LaunchedEffect(drawableRes, clampedTargetX, clampedTargetY) {
+        isScanning = true
+        introProgress.snapTo(1f)
+        lockPulse.snapTo(0f)
+
+        // Pontos de passagem orgânicos opostos ao destino para dar uma varrida natural pela pintura
+        val wp1X = if (clampedTargetX > 0.5f) 0.24f else 0.74f
+        val wp1Y = if (clampedTargetY > 0.5f) 0.26f else 0.72f
+        val wp2X = if (clampedTargetX > 0.5f) 0.62f else 0.36f
+        val wp2Y = if (clampedTargetY > 0.5f) 0.74f else 0.28f
+
+        scanX.snapTo(wp1X)
+        scanY.snapTo(wp1Y)
+
+        // 1) Varredura 1 -> 2
+        val leg1 = launch {
+            scanX.animateTo(wp2X, tween(580, easing = FastOutSlowInEasing))
+        }
+        val leg1Y = launch {
+            scanY.animateTo(wp2Y, tween(580, easing = FastOutSlowInEasing))
+        }
+        leg1.join(); leg1Y.join()
+
+        // 2) Varredura 2 -> Ponto sorteado/predefinido
+        val leg2 = launch {
+            scanX.animateTo(clampedTargetX, tween(640, easing = FastOutSlowInEasing))
+        }
+        val leg2Y = launch {
+            scanY.animateTo(clampedTargetY, tween(640, easing = FastOutSlowInEasing))
+        }
+        leg2.join(); leg2Y.join()
+
+        // 3) Trava no ponto com pulso dourado + tick tátil suave
+        performSoftTick(context, isCommit = false)
+        lockPulse.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
+        delay(340L)
+        isScanning = false
+
+        // 4) Lupa desliza do ponto até o centro, expande e isola a cor-alvo no anel neutro
+        introProgress.animateTo(
+            targetValue = 0f,
+            animationSpec = tween(
+                durationMillis = 620,
+                easing = FastOutSlowInEasing
+            )
+        )
+    }
+
+    val manualPeek by animateFloatAsState(
+        targetValue = if (isPeeking) 1f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.82f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "loupe_peek"
+    )
+    val peekProgress = maxOf(manualPeek, introProgress.value)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .background(Color(0xFFFAF6EE))
+            .padding(5.dp)
+            .clipToBounds()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    isPeeking = true
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        if (ev.changes.none { it.pressed }) {
+                            isPeeking = false
+                            break
+                        }
+                    }
+                }
+            }
+    ) {
+        val density = LocalDensity.current
+        val boxW = with(density) { maxWidth.toPx() }
+        val boxH = with(density) { maxHeight.toPx() }
+
+        // 1) Pintura real de fundo
+        Image(
+            painter = painterResource(id = drawableRes),
+            contentDescription = artworkTitle,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(2.dp))
+        )
+
+        // Véu sutil escuro quando a lupa está estacionada, some na varredura e ao espiar
+        val veilAlpha = (1f - peekProgress) * 0.24f
+        if (veilAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = veilAlpha))
+            )
+        }
+
+        // Retículo sobre o ponto (pulsa dourado quando trava na busca e aparece ao espiar)
+        val showReticle = (!isScanning && peekProgress > 0.15f) || (isScanning && lockPulse.value > 0.02f)
+        if (showReticle) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val px = clampedTargetX * size.width
+                val py = clampedTargetY * size.height
+                val reticleAlpha = if (isScanning) {
+                    lockPulse.value.coerceIn(0f, 1f)
+                } else {
+                    ((peekProgress - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                }
+                val pulseExtra = if (isScanning) (1f - lockPulse.value) * 8.dp.toPx() else 0f
+                drawCircle(
+                    color = Color(0xFFF5D88A).copy(alpha = 0.95f * reticleAlpha),
+                    radius = 7.dp.toPx() + pulseExtra,
+                    center = Offset(px, py),
+                    style = Stroke(width = 2.dp.toPx())
+                )
+                drawCircle(
+                    color = Color(0xFF231708).copy(alpha = 0.78f * reticleAlpha),
+                    radius = 9.dp.toPx() + pulseExtra,
+                    center = Offset(px, py),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+        }
+
+        // 2) Lupa Impressionista de Latão & Nogueira
+        val parkedLoupeW = boxW * 0.90f
+        val peekLoupeW = boxW * 0.42f
+        val loupeW = parkedLoupeW + (peekLoupeW - parkedLoupeW) * peekProgress
+        val loupeH = loupeW / LOUPE_ASPECT
+
+        val parkedCenterX = boxW * 0.47f
+        val parkedCenterY = boxH * 0.47f
+
+        val activeSpotX = if (isScanning) scanX.value * boxW else clampedTargetX * boxW
+        val activeSpotY = if (isScanning) scanY.value * boxH else clampedTargetY * boxH
+
+        val curLensCenterX = parkedCenterX + (activeSpotX - parkedCenterX) * peekProgress
+        val curLensCenterY = parkedCenterY + (activeSpotY - parkedCenterY) * peekProgress
+
+        val loupeLeft = curLensCenterX - loupeW * LOUPE_LENS_CX
+        val loupeTop = curLensCenterY - loupeH * LOUPE_LENS_CY
+
+        val loupeWDp = with(density) { loupeW.toDp() }
+        val loupeHDp = with(density) { loupeH.toDp() }
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(loupeLeft.roundToInt(), loupeTop.roundToInt()) }
+                .size(width = loupeWDp, height = loupeHDp)
+        ) {
+            // Lente circular com anel neutro #FAF6EE e a cor-alvo (transparente durante busca e espiada)
+            val fillAlpha = (1f - peekProgress * 1.15f).coerceIn(0f, 1f)
+            if (fillAlpha > 0.01f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val cx = size.width * LOUPE_LENS_CX
+                    val cy = size.height * LOUPE_LENS_CY
+                    val lensR = size.width * (LOUPE_LENS_R + 0.004f)
+                    val neutralRing = maxOf(5.5.dp.toPx(), lensR * 0.092f)
+
+                    drawCircle(
+                        color = Color(0xFFFAF6EE).copy(alpha = fillAlpha),
+                        radius = lensR,
+                        center = Offset(cx, cy)
+                    )
+                    drawCircle(
+                        color = targetColor.copy(alpha = fillAlpha),
+                        radius = (lensR - neutralRing).coerceAtLeast(4f),
+                        center = Offset(cx, cy)
+                    )
+                }
+            }
+
+            Image(
+                painter = painterResource(id = R.drawable.loupe_atelier_brass),
+                contentDescription = "Lupa de ateliê",
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        // Pílula de status: "Buscando cor..." durante a varredura, "Segure p/ espiar" quando estacionada
+        val hintText = if (isScanning) "Buscando cor..." else "Segure p/ espiar"
+        val hintAlpha = if (isScanning) 0.92f else (1f - peekProgress * 2.5f).coerceIn(0f, 1f)
+        if (hintAlpha > 0.02f) {
+            Surface(
+                color = Color(0xBF1E160D),
+                shape = RoundedCornerShape(99.dp),
+                border = BorderStroke(0.8.dp, Color(0x55E8C97E)),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .alpha(hintAlpha)
+            ) {
+                Text(
+                    text = hintText,
+                    color = Color(0xFFFAF6EE),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
         }
@@ -497,8 +767,8 @@ private fun AtelierTargetBrassPlaque(
 ) {
     Box(
         modifier = modifier
-            .width(172.dp)
-            .height(32.dp)
+            .fillMaxWidth(0.92f)
+            .height(31.dp)
             .shadow(
                 elevation = 4.dp,
                 shape = RoundedCornerShape(16.dp),
@@ -516,19 +786,20 @@ private fun AtelierTargetBrassPlaque(
         Text(
             text = text.uppercase(),
             color = Color(0xFF46300A),
-            fontSize = 9.5.sp,
+            fontSize = 9.sp,
             fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 1.1.sp,
+            letterSpacing = 0.9.sp,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 18.dp)
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
     }
 }
 
 @Composable
 private fun AtelierTopHud(
-    levelNumber: Int,
+    headerTitle: String,
     remainingSeconds: Int,
     timeLimitSeconds: Int,
     potentialMaxScore: Int,
@@ -574,10 +845,10 @@ private fun AtelierTopHud(
             }
 
             GalleryBrassHeaderPlaque(
-                title = "Fase $levelNumber",
+                title = headerTitle,
                 isDarkTheme = isDarkTheme,
                 modifier = Modifier
-                    .size(width = 136.dp, height = 31.dp)
+                    .size(width = 148.dp, height = 31.dp)
                     .align(Alignment.Center)
             )
 
@@ -640,49 +911,6 @@ private fun AtelierTopHud(
 }
 
 @Composable
-private fun TargetShapeBox(shape: TargetShape, color: Color) {
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        when (shape) {
-            TargetShape.SQUIRCLE -> Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(26))
-                    .background(color)
-                    .border(0.8.dp, Color.Black.copy(alpha = 0.06f), RoundedCornerShape(26))
-            )
-            TargetShape.CIRCLE -> Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(color)
-                    .border(0.8.dp, Color.Black.copy(alpha = 0.06f), CircleShape)
-            )
-            TargetShape.DIAMOND -> Box(
-                Modifier
-                    .fillMaxSize(0.74f)
-                    .rotate(45f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(color)
-            )
-            TargetShape.HEXAGON -> Canvas(Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                val path = Path().apply {
-                    moveTo(w * 0.5f, h * 0.02f)
-                    lineTo(w * 0.95f, h * 0.26f)
-                    lineTo(w * 0.95f, h * 0.74f)
-                    lineTo(w * 0.5f, h * 0.98f)
-                    lineTo(w * 0.05f, h * 0.74f)
-                    lineTo(w * 0.05f, h * 0.26f)
-                    close()
-                }
-                drawPath(path, color = color)
-            }
-        }
-    }
-}
-
-@Composable
 private fun AtelierPaintTube(
     palette: List<ColorSwatch>,
     committedEntries: Map<String, Int>,
@@ -702,11 +930,10 @@ private fun AtelierPaintTube(
     ) {
         Box(
             modifier = Modifier
-                .width(106.dp)
+                .width(102.dp)
                 .aspectRatio(257f / 640f),
             contentAlignment = Alignment.Center
         ) {
-            // 1) Janela transparente recortada — exibe o linho real quando vazia (Claro e Escuro)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val winLeft = size.width * 0.252f
                 val winTop = size.height * 0.274f
@@ -729,7 +956,6 @@ private fun AtelierPaintTube(
                 }
                 val totalFillHeight = winH * fillRatio
 
-                // Fundo metálico côncavo com folga segura atrás da borda opaca do PNG (zero vazamento de linho)
                 val backLeft = size.width * 0.235f
                 val backTop = size.height * 0.265f
                 val backW = size.width * 0.530f
@@ -756,7 +982,6 @@ private fun AtelierPaintTube(
                     right = winLeft + winW,
                     bottom = winTop + winH
                 ) {
-                    // Sombra projetada da borda esquerda cortada sobre o fundo metálico liso
                     drawRect(
                         brush = Brush.horizontalGradient(
                             colors = listOf(Color(0x5214100A), Color.Transparent),
@@ -819,7 +1044,6 @@ private fun AtelierPaintTube(
                                         val topY = (currentBottom - bandH).coerceAtLeast(winTop)
                                         val rgb = swatch.color
 
-                                        // Gradiente cilíndrico iluminado pela esquerda (luz Topo-Esquerda)
                                         val paintBrush = Brush.horizontalGradient(
                                             colorStops = arrayOf(
                                                 0.00f to rgb.shade(0.80f),
@@ -878,7 +1102,6 @@ private fun AtelierPaintTube(
                         }
                     }
 
-                    // Sombra interna da borda superior-esquerda da janela recortada
                     drawRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
@@ -894,7 +1117,6 @@ private fun AtelierPaintTube(
                 }
             }
 
-            // 2) Drawable do tubo de tinta a óleo impressionista
             Image(
                 painter = painterResource(id = R.drawable.tube_atelier_oil),
                 contentDescription = "Tubo de tinta a óleo",
@@ -902,7 +1124,6 @@ private fun AtelierPaintTube(
                 modifier = Modifier.fillMaxSize()
             )
 
-            // 3) Reflexo cilíndrico sutil + marcações de escala (25%, 50%, 75%)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val winLeft = size.width * 0.2568f
                 val winTop = size.height * 0.2781f
@@ -1051,7 +1272,6 @@ private fun AtelierPigmentDock(
                 shape = dockShape
             )
     ) {
-        // Madeira impressionista do godê (clara no Claro, nogueira no Escuro)
         Image(
             painter = painterResource(id = woodRes),
             contentDescription = null,
@@ -1059,7 +1279,6 @@ private fun AtelierPigmentDock(
             modifier = Modifier.matchParentSize()
         )
 
-        // Iluminação unificada vinda do canto superior esquerdo
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -1088,7 +1307,6 @@ private fun AtelierPigmentDock(
                 .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 34.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Cabeçalho discreto com plaquinhas foscas secundárias
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1135,7 +1353,6 @@ private fun AtelierPigmentDock(
                 }
             }
 
-            // Linha de tintas impressionistas (+16% maiores, sem labels, % abaixo sumindo em 0%)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -1203,7 +1420,6 @@ private fun AtelierPigmentDock(
                                         val deltaY = startY - change.position.y
                                         if (abs(deltaY) > 10f) dragged = true
 
-                                        // Arraste para baixo 1.45x mais ágil para zerar a tinta sem encostar na borda do celular
                                         val effectiveDeltaY = if (deltaY < 0f) deltaY * 1.45f else deltaY
                                         val rawFloat = startPct + (effectiveDeltaY / fullRangePx) * 100f
                                         if (rawFloat > maxAllowed && !hitCapFlag) {
@@ -1232,7 +1448,6 @@ private fun AtelierPigmentDock(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        // Cavidade escavada + tinta impressionista (60.dp)
                         Box(
                             modifier = Modifier
                                 .size(60.dp)
@@ -1262,7 +1477,6 @@ private fun AtelierPigmentDock(
                             }
                         }
 
-                        // Porcentagem ABAIXO da tinta (some em 0%, preservando espaço de arraste para baixo)
                         Box(
                             modifier = Modifier
                                 .height(19.dp)
@@ -1334,7 +1548,6 @@ private fun ImpressionistPaintWell(
         val radius = minOf(w, h) * 0.47f
         val center = Offset(w / 2f, h / 2f)
 
-        // 1) Cavidade escavada na madeira com luz unificada do canto superior esquerdo
         drawCircle(
             brush = Brush.radialGradient(
                 colors = if (isDarkTheme) {
@@ -1349,7 +1562,6 @@ private fun ImpressionistPaintWell(
             center = center
         )
 
-        // Sombra interna no arco superior-esquerdo do buraquinho
         drawArc(
             color = if (isDarkTheme) Color(0xA6080301) else Color(0x5C5C3612),
             startAngle = 145f,
@@ -1360,7 +1572,6 @@ private fun ImpressionistPaintWell(
             style = Stroke(width = 3.2f, cap = StrokeCap.Round)
         )
 
-        // Reflexo suave no arco inferior-direito da cavidade
         drawArc(
             color = if (isDarkTheme) Color(0x29FFE2B0) else Color(0x70FFF8E4),
             startAngle = 330f,
@@ -1371,7 +1582,6 @@ private fun ImpressionistPaintWell(
             style = Stroke(width = 2.0f, cap = StrokeCap.Round)
         )
 
-        // Halo dourado quando ativa ou sendo arrastada
         if (isSelected) {
             drawCircle(
                 color = when {
@@ -1385,7 +1595,6 @@ private fun ImpressionistPaintWell(
             )
         }
 
-        // 2) Tinta a óleo impressionista (pinceladas soltas com luz Topo-Esquerda)
         val isLight = rgb.isLight()
         val baseDark = rgb.shade(0.75f)
         val midColor = rgb.toComposeColor()
@@ -1402,14 +1611,12 @@ private fun ImpressionistPaintWell(
 
         val dabR = radius * 0.81f
 
-        // Sombra projetada da gota para baixo-direita
         drawCircle(
             color = Color(0x4A2A1606),
             radius = dabR * 0.96f,
             center = Offset(center.x + 2.5f, center.y + 3.5f)
         )
 
-        // Base orgânica com leve variação por cor
         val tilt = when (seedIndex % 5) {
             0 -> -10f; 1 -> 8f; 2 -> -6f; 3 -> 11f; else -> -8f
         }
@@ -1421,14 +1628,12 @@ private fun ImpressionistPaintWell(
             )
         }
 
-        // Corpo principal da tinta deslocado sutilmente para a luz (topo-esquerda)
         drawOval(
             color = midColor,
             topLeft = Offset(center.x - dabR * 0.96f, center.y - dabR * 0.94f),
             size = Size(dabR * 1.88f, dabR * 1.82f)
         )
 
-        // Pincelada iluminada no arco superior-esquerdo (impasto fosco/acetinado)
         val highlightPath = Path().apply {
             moveTo(center.x - dabR * 0.68f, center.y + dabR * 0.05f)
             quadraticTo(
@@ -1442,7 +1647,6 @@ private fun ImpressionistPaintWell(
             style = Stroke(width = dabR * 0.34f, cap = StrokeCap.Round)
         )
 
-        // Pincelada intermediária cruzada
         val midStrokePath = Path().apply {
             moveTo(center.x - dabR * 0.50f, center.y + dabR * 0.34f)
             quadraticTo(
@@ -1456,7 +1660,6 @@ private fun ImpressionistPaintWell(
             style = Stroke(width = dabR * 0.16f, cap = StrokeCap.Round)
         )
 
-        // Vinco sombreado no arco inferior-direito
         val shadowCreasePath = Path().apply {
             moveTo(center.x - dabR * 0.28f, center.y + dabR * 0.68f)
             quadraticTo(
@@ -1470,7 +1673,6 @@ private fun ImpressionistPaintWell(
             style = Stroke(width = dabR * 0.18f, cap = StrokeCap.Round)
         )
 
-        // Ranhura fina de cerda no topo-esquerdo
         val bristlePath = Path().apply {
             moveTo(center.x - dabR * 0.52f, center.y - dabR * 0.18f)
             quadraticTo(
@@ -1488,10 +1690,14 @@ private fun ImpressionistPaintWell(
 
 @Composable
 private fun AtelierResultModal(
+    mode: GamePlayMode,
+    artwork: ArtworkInfo?,
     targetColor: ColorRgb,
+    palette: List<ColorSwatch>,
+    usedEntries: Map<String, Int>,
     phase: GameplayPhase.Finished,
     isDarkTheme: Boolean,
-    hasNextLevel: Boolean,
+    hasNextRound: Boolean,
     onRetry: () -> Unit,
     onNext: () -> Unit,
     onBackToMenu: () -> Unit
@@ -1515,193 +1721,471 @@ private fun AtelierResultModal(
     val isPainting = p < 0.99f
     val displayedAccuracy = res.accuracyPercent * p
 
-    AtelierFrameBox(
-        isDarkTheme = isDarkTheme,
-        borderWidth = 5.5.dp,
-        shadowElevation = 20.dp,
-        shadowOffsetX = 0.dp,
-        shadowOffsetY = 10.dp,
-        shadowAlpha = 0.65f,
-        innerShadowStrength = 0.32f,
-        modifier = Modifier.fillMaxWidth()
+    val earnedStars = when {
+        res.passed && res.accuracyPercent >= 90.0 -> 3
+        res.passed -> 2
+        !phase.timedOutEmpty && res.accuracyPercent >= 40.0 -> 1
+        else -> 0
+    }
+
+    val plaqueTitle = when {
+        res.passed && res.accuracyPercent >= 90.0 -> "★ MAESTRIA DESBLOQUEADA"
+        res.passed && mode == GamePlayMode.MULTIPLAYER -> "RODADA CONCLUÍDA"
+        res.passed -> "FASE CONCLUÍDA"
+        phase.timedOutEmpty -> "TEMPO ESGOTADO"
+        else -> "TENTE CHEGAR A ≥ 70%"
+    }
+
+    val linenRes = if (isDarkTheme) R.drawable.canvas_dark_bg else R.drawable.splash_linen_bg
+    val woodRes = if (isDarkTheme) R.drawable.palette_atelier_wood_dark else R.drawable.palette_atelier_wood_light
+    val scoreNumColor = when {
+        !res.passed && isDarkTheme -> Color(0xFFE08272)
+        !res.passed -> Color(0xFF8C2D1F)
+        isDarkTheme -> Color(0xFFEDD59B)
+        else -> Color(0xFF6E5118)
+    }
+    val scoreMetaColor = if (isDarkTheme) Color(0xFFD4B161) else Color(0xFFAE822B)
+    val captionColor = if (isDarkTheme) Color(0xFFCBBDA3) else Color(0xFF5C4B32)
+    val usedSwatches = palette.mapNotNull { swatch ->
+        val pct = usedEntries[swatch.id] ?: 0
+        if (pct > 0) swatch to pct else null
+    }
+
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Column(
+        AtelierFrameBox(
+            isDarkTheme = isDarkTheme,
+            borderWidth = 5.5.dp,
+            shadowElevation = 20.dp,
+            shadowOffsetX = 5.dp,
+            shadowOffsetY = 10.dp,
+            shadowAlpha = 0.68f,
+            innerShadowStrength = 0.36f,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFFFAF6EE))
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(top = 18.dp)
         ) {
-            val badgeBg = if (res.passed) {
-                Brush.verticalGradient(listOf(Color(0xFFF3DC9B), Color(0xFFC99E46)))
-            } else {
-                Brush.verticalGradient(listOf(Color(0xFFEBD7D2), Color(0xFFDDC0B9)))
-            }
             Box(
                 modifier = Modifier
-                    .alpha(if (isPainting) 0.35f else 1f)
-                    .clip(CircleShape)
-                    .background(badgeBg)
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = when {
-                        res.passed && res.accuracyPercent >= 90.0 -> "★ MAESTRIA DESBLOQUEADA"
-                        res.passed -> "FASE CONCLUÍDA"
-                        phase.timedOutEmpty -> "TEMPO ESGOTADO"
-                        else -> "TENTE CHEGAR A ≥ 70%"
-                    },
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = if (res.passed) Color(0xFF231708) else Color(0xFF7C2418)
-                )
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            Text(
-                text = "${"%.0f".format(displayedAccuracy)}%",
-                style = MaterialTheme.typography.displaySmall,
-                fontSize = 38.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF6E5118)
-            )
-
-            Text(
-                text = "${"%,d".format(res.score).replace(',', '.')} pts · ${res.remainingSeconds}s restantes",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFAE822B),
-                modifier = Modifier.alpha(if (isPainting) 0.35f else 1f)
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier
                     .fillMaxWidth()
-                    .zIndex(10f)
-                    .background(Color(0xFFF2ECE0), RoundedCornerShape(12.dp))
-                    .border(1.dp, Color(0xFFDFD5C2), RoundedCornerShape(12.dp))
-                    .padding(10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    .clipToBounds()
             ) {
+                Image(
+                    painter = painterResource(id = linenRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.linearGradient(
+                                colors = if (isDarkTheme) {
+                                    listOf(Color(0x12FFE8B4), Color(0x3812100E), Color(0x6B000000))
+                                } else {
+                                    listOf(Color(0x4DFFFAEE), Color(0x24FAF5EA), Color(0x1A503818))
+                                }
+                            )
+                        )
+                )
+
                 Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, top = 22.dp, bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        for (star in 1..3) {
+                            val lit = !isPainting && star <= earnedStars
+                            val starScale by animateFloatAsState(
+                                targetValue = if (lit) 1.15f else 0.90f,
+                                animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+                                label = "resultStar_$star"
+                            )
+                            Text(
+                                text = "★",
+                                fontSize = 15.sp,
+                                color = when {
+                                    lit -> Color(0xFFC8972E)
+                                    isDarkTheme -> Color(0xFF423B31)
+                                    else -> Color(0xFFD6C9B0)
+                                },
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = starScale
+                                    scaleY = starScale
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+
+                    Text(
+                        text = "${"%.0f".format(displayedAccuracy)}%",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scoreNumColor
+                    )
+
+                    Text(
+                        text = "${"%,d".format(res.score).replace(',', '.')} pts · ${res.remainingSeconds}s restantes",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scoreMetaColor,
+                        modifier = Modifier.alpha(if (isPainting) 0.35f else 1f)
+                    )
+
+                    if (artwork != null) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${artwork.title} · ${artwork.museum}",
+                            fontSize = 10.5.sp,
+                            color = captionColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(10f)
+                            .background(
+                                color = if (isDarkTheme) Color(0xAD1A1713) else Color(0xB8F6F0E4),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = if (isDarkTheme) Color(0x47D4B161) else Color(0x8CC4AE86),
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1.20f)
+                                    .background(Color(0xFFFAF6EE), RoundedCornerShape(10.dp))
+                                    .border(1.5.dp, Color(0x78AE822B), RoundedCornerShape(10.dp))
+                                    .padding(4.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(targetColor.toComposeColor())
+                                )
+                            }
+                            Text(
+                                text = "COR ALVO",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.9.sp,
+                                color = captionColor
+                            )
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .aspectRatio(1.20f)
+                                    .background(Color(0xFFFAF6EE), RoundedCornerShape(10.dp))
+                                    .border(1.5.dp, Color(0x78AE822B), RoundedCornerShape(10.dp))
+                                    .padding(4.dp)
+                            ) {
+                                BrushRevealSwatch(
+                                    mixedColor = res.mixedColor.toComposeColor(),
+                                    progress = p,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                            Text(
+                                text = "SUA MISTURA",
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.9.sp,
+                                color = captionColor
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Text(
+                        text = "↻ Rever pincelada",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isDarkTheme) Color(0xFFE2C278) else Color(0xFF8E681E),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { replayKey++ }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    val recipeShape = RoundedCornerShape(12.dp)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(1.15f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(targetColor.toComposeColor())
-                            .border(0.8.dp, Color.Black.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
-                    )
-                    Text(
-                        text = "Cor Alvo",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF5C564C)
-                    )
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    BrushRevealSwatch(
-                        mixedColor = res.mixedColor.toComposeColor(),
-                        progress = p,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1.15f)
-                    )
-                    Text(
-                        text = "Sua Mistura",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF5C564C)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            Text(
-                text = "↻ Rever pincelada",
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF8E681E),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable { replayKey++ }
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Surface(
-                    onClick = onRetry,
-                    color = Color(0xFFFFFDF8),
-                    shape = RoundedCornerShape(11.dp),
-                    border = BorderStroke(1.dp, Color(0xFFCBBDA3)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "Tentar de novo",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF4A3714)
+                            .clip(recipeShape)
+                            .border(
+                                width = 1.2.dp,
+                                color = if (isDarkTheme) Color(0x61D4AD66) else Color(0x7A92622A),
+                                shape = recipeShape
+                            )
+                    ) {
+                        Image(
+                            painter = painterResource(id = woodRes),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.matchParentSize()
                         )
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = if (isDarkTheme) {
+                                            listOf(Color(0x29FFEABE), Color(0x291C0F05), Color(0x800C0602))
+                                        } else {
+                                            listOf(Color(0x47FFF8E4), Color(0x0AB9884A), Color(0x3D623C16))
+                                        }
+                                    )
+                                )
+                        )
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = if (isDarkTheme) Color(0x8C140B04) else Color(0xA6FAF2E0),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isDarkTheme) Color(0x38E2BC6E) else Color(0x3D91622A)
+                                )
+                            ) {
+                                Text(
+                                    text = "SUA RECEITA NO GODÊ",
+                                    color = if (isDarkTheme) Color(0xFFEFDCB9) else Color(0xFF4A2E10),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.6.sp,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            }
+
+                            if (usedSwatches.isEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = if (isDarkTheme) Color(0x8C140B04) else Color(0x9EFAF2E0)
+                                ) {
+                                    Text(
+                                        text = "Nenhum pigmento dosado a tempo",
+                                        color = if (isDarkTheme) Color(0xFFE4D2B0) else Color(0xFF5B3A14),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    usedSwatches.forEach { (swatch, pct) ->
+                                        Surface(
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = if (isDarkTheme) Color(0xAD140B04) else Color(0xB8FAF2E0),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isDarkTheme) Color(0x52E2BC6E) else Color(0x4D8A5C26)
+                                            )
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.padding(start = 4.dp, end = 7.dp, top = 3.dp, bottom = 3.dp)
+                                            ) {
+                                                MiniRecipeDab(
+                                                    rgb = swatch.color,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    text = "$pct%",
+                                                    color = if (isDarkTheme) Color(0xFFF4DCA1) else Color(0xFF3E250C),
+                                                    style = TextStyle(
+                                                        fontSize = 10.sp,
+                                                        lineHeight = 10.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                                        lineHeightStyle = LineHeightStyle(
+                                                            alignment = LineHeightStyle.Alignment.Center,
+                                                            trim = LineHeightStyle.Trim.Both
+                                                        )
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
-                }
 
-                val nextEnabled = res.passed && hasNextLevel
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(42.dp)
-                        .alpha(if (nextEnabled) 1f else 0.45f)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(
-                            Brush.verticalGradient(listOf(Color(0xFFECD59C), Color(0xFFC8A04D)))
-                        )
-                        .border(1.dp, Color(0xFF8C6A27), RoundedCornerShape(11.dp))
-                        .clickable(enabled = nextEnabled, onClick = onNext),
-                    contentAlignment = Alignment.Center
-                ) {
+                    Spacer(Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = onRetry,
+                            color = if (isDarkTheme) Color(0xFF2B2620) else Color(0xFFFFFDF8),
+                            shape = RoundedCornerShape(11.dp),
+                            border = BorderStroke(1.dp, if (isDarkTheme) Color(0xFF524636) else Color(0xFFCBBDA3)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "Tentar de novo",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDarkTheme) Color(0xFFEDD59B) else Color(0xFF4A3714)
+                                )
+                            }
+                        }
+
+                        val nextEnabled = (mode == GamePlayMode.MULTIPLAYER) || (res.passed && hasNextRound)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .alpha(if (nextEnabled) 1f else 0.45f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        colors = listOf(Color(0xFFF0D9A0), Color(0xFFD4AD5A), Color(0xFFB38632)),
+                                        start = Offset(0f, 0f),
+                                        end = Offset(220f, 100f)
+                                    )
+                                )
+                                .border(1.dp, Color(0xFF8C6A27), RoundedCornerShape(11.dp))
+                                .clickable(enabled = nextEnabled, onClick = onNext),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (mode == GamePlayMode.MULTIPLAYER) "Próxima Obra" else "Próxima Fase",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF211506)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(6.dp))
+
                     Text(
-                        text = "Próxima Fase",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF211506)
+                        text = if (mode == GamePlayMode.STORY) "Voltar às Fases" else "Voltar ao Menu",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isDarkTheme) Color(0xFFD4B161) else Color(0xFF6E5118),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onBackToMenu)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            TextButton(onClick = onBackToMenu) {
-                Text(
-                    text = "Voltar ao Menu",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF6E5118)
-                )
             }
         }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(20f)
+                .alpha(if (isPainting) 0.55f else 1f)
+                .width(214.dp)
+                .height(36.dp)
+                .shadow(
+                    elevation = 6.dp,
+                    shape = RoundedCornerShape(18.dp),
+                    ambientColor = Color(0x66140A02),
+                    spotColor = Color(0x80140A02)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(id = R.drawable.plaque_atelier_brass),
+                contentDescription = null,
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize()
+            )
+            Text(
+                text = plaqueTitle,
+                color = if (res.passed) Color(0xFF3E2908) else Color(0xFF5C1C12),
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 1.0.sp,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniRecipeDab(
+    rgb: ColorRgb,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val r = minOf(size.width, size.height) * 0.44f
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val dark = rgb.shade(0.75f)
+        val light = if (rgb.isLight()) rgb.shift(10, 8, 4) else rgb.shift(36, 30, 20)
+
+        drawCircle(color = dark, radius = r, center = Offset(c.x + 0.8f, c.y + 1.0f))
+        drawCircle(color = rgb.toComposeColor(), radius = r * 0.92f, center = c)
+        val stroke = Path().apply {
+            moveTo(c.x - r * 0.55f, c.y + r * 0.05f)
+            quadraticTo(c.x - r * 0.35f, c.y - r * 0.58f, c.x + r * 0.42f, c.y - r * 0.40f)
+        }
+        drawPath(
+            path = stroke,
+            color = light.copy(alpha = 0.90f),
+            style = Stroke(width = r * 0.38f, cap = StrokeCap.Round)
+        )
     }
 }
 
@@ -1715,9 +2199,9 @@ private fun paintEdgeY(
     val baseTopY = h * (1f - progress * 1.03f)
     val damp = (1f - progress).coerceIn(0f, 1f)
     val wave = (
-            sin((x / w) * PI * 3.0 + sweepPhase) * damp * 6f +
-                    cos((x / w) * PI * 7.0) * damp * 2f
-            ).toFloat()
+        sin((x / w) * PI * 3.0 + sweepPhase) * damp * 6f +
+            cos((x / w) * PI * 7.0) * damp * 2f
+        ).toFloat()
     return (baseTopY + wave).coerceIn(0f, h)
 }
 

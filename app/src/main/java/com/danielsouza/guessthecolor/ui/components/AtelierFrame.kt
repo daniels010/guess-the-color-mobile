@@ -104,6 +104,7 @@ fun AtelierFrameBox(
     }
 
     Box(
+        propagateMinConstraints = true,
         modifier = modifier
             .drawBehind {
                 drawIntoCanvas { canvas ->
@@ -137,7 +138,6 @@ fun AtelierFrameBox(
     ) {
         Box(
             modifier = Modifier
-                .fillMaxSize()
                 .padding(borderWidth)
                 .drawWithContent {
                     drawContent()
@@ -179,7 +179,7 @@ fun AtelierFrameBox(
             content = content
         )
 
-        Canvas(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.matchParentSize()) {
             drawNineSliceFrame(
                 bitmap = frameBitmap,
                 sliceRatio = sliceRatio,

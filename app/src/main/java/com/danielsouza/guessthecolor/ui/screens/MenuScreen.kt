@@ -12,17 +12,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,15 +48,13 @@ import com.danielsouza.guessthecolor.ui.components.AtelierFramedButton
 import com.danielsouza.guessthecolor.ui.components.AtelierHangingWire
 import com.danielsouza.guessthecolor.ui.components.AtelierMuseumPlaque
 import com.danielsouza.guessthecolor.ui.theme.GameTheme
-import androidx.compose.foundation.layout.offset
 
 @Composable
 fun MenuScreen(
-    nextUnlockedLevel: Int,
     isDarkTheme: Boolean,
     onToggleTheme: () -> Unit,
-    onPlayClick: () -> Unit,
-    onLevelsClick: () -> Unit,
+    onStoryModeClick: () -> Unit,
+    onMultiplayerClick: () -> Unit,
     onRankingClick: () -> Unit
 ) {
     val colors = GameTheme.colors
@@ -63,18 +62,15 @@ fun MenuScreen(
     val passePartout = Color(0xFFFAF6EE)
     val vrDepth = 0.65f
 
-    val playBrush = if (isDarkTheme) {
-        Brush.verticalGradient(listOf(Color(0xFFF5EFE2), Color(0xFFE6DCC6)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFF292521), Color(0xFF171512)))
-    }
-    val playTextColor = if (isDarkTheme) Color(0xFF141312) else Color(0xFFFAF6EE)
+    val storyBrush = Brush.verticalGradient(
+        listOf(Color(0xFFF0D9A0), Color(0xFFCBA24E))
+    )
+    val storyTextColor = Color(0xFF211506)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                // Iluminação sutil de galeria (sem desfoque)
                 val spotColor = if (isDarkTheme) Color(0x1AFFE8B4) else Color(0x36FFF7E0)
                 drawRect(
                     brush = Brush.radialGradient(
@@ -133,7 +129,7 @@ fun MenuScreen(
                 }
             }
 
-            // 2º PLANO: Obra exposta na parede + Plaquinha de Museu (Latão Escovado 85%)
+            // 2º PLANO: Obra exposta na parede + Plaquinha de Museu
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.graphicsLayer {
@@ -182,7 +178,7 @@ fun MenuScreen(
                 )
             }
 
-            // 1º PLANO: Botões flutuando à frente da parede (estáticos, 100% nítidos)
+            // 1º PLANO: Modo História (destaque) + Multiplayer + Ranking
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -194,7 +190,7 @@ fun MenuScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 AtelierFramedButton(
-                    onClick = onPlayClick,
+                    onClick = onStoryModeClick,
                     isDarkTheme = isDarkTheme,
                     borderWidth = 8.5.dp,
                     shadowElevation = 23.dp,
@@ -207,24 +203,24 @@ fun MenuScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(playBrush),
+                            .background(storyBrush),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = Icons.Rounded.AutoStories,
                             contentDescription = null,
-                            tint = playTextColor,
-                            modifier = Modifier.size(22.dp)
+                            tint = storyTextColor,
+                            modifier = Modifier.size(21.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "Jogar · Fase $nextUnlockedLevel",
+                            text = "Modo História",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.SemiBold
+                                fontSize = 17.5.sp,
+                                fontWeight = FontWeight.Bold
                             ),
-                            color = playTextColor
+                            color = storyTextColor
                         )
                     }
                 }
@@ -234,7 +230,7 @@ fun MenuScreen(
                     horizontalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
                     AtelierFramedButton(
-                        onClick = onLevelsClick,
+                        onClick = onMultiplayerClick,
                         isDarkTheme = isDarkTheme,
                         borderWidth = 8.5.dp,
                         shadowElevation = 20.dp,
@@ -252,14 +248,14 @@ fun MenuScreen(
                             horizontalArrangement = Arrangement.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.GridView,
+                                imageVector = Icons.Rounded.Groups,
                                 contentDescription = null,
                                 tint = goldAccent,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(19.dp)
                             )
                             Spacer(Modifier.width(7.dp))
                             Text(
-                                text = "Fases",
+                                text = "Multiplayer",
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = colors.textPrimary
@@ -303,9 +299,8 @@ fun MenuScreen(
                 }
             }
 
-            // Rodapé discreto
             Text(
-                text = "v1.0 · Ateliê Clássico",
+                text = "v1.1 · Ateliê Clássico",
                 fontSize = 11.sp,
                 color = colors.textMuted
             )
