@@ -68,6 +68,7 @@ class GameplayController(
     val uiState: StateFlow<GameplayUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    private var mixJob: Job? = null
     @Volatile
     private var isTimerPaused: Boolean = false
 
@@ -81,6 +82,7 @@ class GameplayController(
         seed: Long = (artwork.id.hashCode().toLong() * 31L) + artwork.phaseNumber
     ) {
         timerJob?.cancel()
+        mixJob?.cancel()
         scope.launch {
             val baseRound = roundSource.getRound(1) ?: return@launch
             val sampled = withContext(Dispatchers.Default) {
@@ -122,6 +124,7 @@ class GameplayController(
      */
     fun loadMultiplayerRound(seed: Long = System.currentTimeMillis()) {
         timerJob?.cancel()
+        mixJob?.cancel()
         scope.launch {
             val pool = ArtworkCatalog.multiplayerPool()
             if (pool.isEmpty()) return@launch
@@ -185,6 +188,7 @@ class GameplayController(
 
     private fun loadStoryArtworkAsMultiplayerRetry(artwork: ArtworkInfo) {
         timerJob?.cancel()
+        mixJob?.cancel()
         scope.launch {
             val baseRound = roundSource.getRound(1) ?: return@launch
             val sampled = withContext(Dispatchers.Default) {
@@ -274,6 +278,7 @@ class GameplayController(
         if (current.phase !is GameplayPhase.Selecting || current.totalPoured == 0) return
 
         timerJob?.cancel()
+        mixJob?.cancel()
 
         val swatchMap = round.modeConfig.palette.associateWith { current.entries[it.id] ?: 0 }
         val mixedColor = mixer.mix(swatchMap)
@@ -301,7 +306,8 @@ class GameplayController(
 
         _uiState.update { it.copy(phase = GameplayPhase.Mixing(mixedColor), isDragging = false) }
 
-        scope.launch {
+        mixJob?.cancel()
+        mixJob = scope.launch {
             delay(1200L)
             _uiState.update { it.copy(phase = GameplayPhase.Finished(result)) }
         }
@@ -309,6 +315,7 @@ class GameplayController(
 
     private fun startTimer() {
         timerJob?.cancel()
+        mixJob?.cancel()
         timerJob = scope.launch {
             while (true) {
                 delay(1000L)
