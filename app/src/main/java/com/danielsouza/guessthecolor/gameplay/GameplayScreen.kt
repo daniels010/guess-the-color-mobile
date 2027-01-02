@@ -178,7 +178,6 @@ fun GameplayScreen(
     val plaquePctColor = if (isDarkTheme) Color(0xFFD4B161) else Color(0xFFAE822B)
     val surfacePillBg = if (isDarkTheme) Color(0xE6191817) else Color(0xEEFAF6EE)
 
-    // Estado local de arraste: lido apenas via lambda dentro do Canvas do tubo e do godê
     var liveDragSwatchId by remember { mutableStateOf<String?>(null) }
     var liveDragFloat by remember { mutableFloatStateOf(0f) }
     var liveDragInt by remember { mutableIntStateOf(0) }
@@ -206,8 +205,8 @@ fun GameplayScreen(
                 targetValue = 0f,
                 animationSpec = keyframes {
                     durationMillis = 1100
-                    -6f at 120; 6f at 240; -5f at 380; 5f at 520
-                    -3f at 680; 3f at 820; 0f at 1100
+                    -2.4f at 120; 2.4f at 240; -2.0f at 380; 2.0f at 520
+                    -1.2f at 680; 1.2f at 820; 0f at 1100
                 }
             )
         }
@@ -230,6 +229,17 @@ fun GameplayScreen(
         "Multiplayer"
     } else {
         "Fase ${artwork?.phaseNumber ?: round.levelNumber}"
+    }
+
+    val artworkDrawableRes = artwork?.drawableRes ?: R.drawable.art_starry_night
+    val artworkPainter = painterResource(id = artworkDrawableRes)
+    val intrinsicAspect = remember(artworkDrawableRes, artworkPainter.intrinsicSize) {
+        val sz = artworkPainter.intrinsicSize
+        if (sz.width > 0f && sz.height > 0f) {
+            (sz.width / sz.height).coerceIn(0.65f, 1.80f)
+        } else {
+            1.35f
+        }
     }
 
     Box(
@@ -277,41 +287,55 @@ fun GameplayScreen(
                 onBackToMenu = onBackToMenu
             )
 
-            // 2. PALCO CENTRAL: Obra Real + Lupa Impressionista (Opção B) & Tubo em harmonia vertical A == B
+            Spacer(Modifier.height(8.dp))
+
+            // 2. PALCO CENTRAL EMPILHADO: Quadro Hero (aspect ratio original, limitado à área disponível) + Tubo Horizontal
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Row(
+                // Área elástica do Quadro + Plaquinha + Autor:
+                // A plaquinha acompanha a moldura com distância fixa (12.dp) em qualquer proporção de obra
+                BoxWithConstraints(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    // Coluna Esquerda: Quadro Barroco + Lupa + Plaquinha + Autor · Ano
+                    val captionReserve = if (artwork != null) 64.dp else 44.dp
+                    val availW = maxWidth
+                    val availH = (maxHeight - captionReserve).coerceAtLeast(80.dp)
+                    val frameW = if ((availW / availH) > intrinsicAspect) {
+                        availH * intrinsicAspect
+                    } else {
+                        availW
+                    }
+                    val frameH = if ((availW / availH) > intrinsicAspect) {
+                        availH
+                    } else {
+                        availW / intrinsicAspect
+                    }
+
                     Column(
-                        modifier = Modifier.weight(1.36f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        // Moldura barroca igual à do Menu (14.dp, varia automaticamente com Claro/Escuro)
                         AtelierFrameBox(
                             isDarkTheme = isDarkTheme,
-                            borderWidth = 5.5.dp,
-                            shadowElevation = 13.dp,
-                            shadowOffsetX = 5.dp,
+                            borderWidth = 14.dp,
+                            tileEdges = false,
+                            shadowElevation = 14.dp,
+                            shadowOffsetX = 0.dp,
                             shadowOffsetY = 8.dp,
-                            shadowAlpha = if (isDarkTheme) 0.74f else 0.34f,
-                            innerShadowStrength = 0.42f,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
+                            shadowAlpha = if (isDarkTheme) 0.74f else 0.38f,
+                            contactShadowAlpha = if (isDarkTheme) 0.85f else 0.48f,
+                            innerShadowStrength = 0.44f,
+                            modifier = Modifier.size(width = frameW, height = frameH)
                         ) {
                             ArtworkLoupeStage(
-                                drawableRes = artwork?.drawableRes ?: R.drawable.art_starry_night,
+                                drawableRes = artworkDrawableRes,
                                 artworkTitle = artwork?.title ?: round.title,
                                 targetColor = round.targetColor.toComposeColor(),
                                 normX = sampledPoint?.normX ?: 0.5f,
@@ -320,11 +344,14 @@ fun GameplayScreen(
                             )
                         }
 
+                        Spacer(Modifier.height(12.dp))
+
                         AtelierTargetBrassPlaque(
                             text = artwork?.title ?: round.title.ifBlank { "Cor Alvo" }
                         )
 
                         if (artwork != null) {
+                            Spacer(Modifier.height(5.dp))
                             Text(
                                 text = artwork.subtitleLine,
                                 style = TextStyle(
@@ -344,30 +371,29 @@ fun GameplayScreen(
                             )
                         }
                     }
-
-                    // Coluna Direita: Tubo Impressionista alinhado verticalmente (A == B)
-                    AtelierPaintTube(
-                        palette = palette,
-                        committedEntries = state.entries,
-                        liveDragSwatchIdProvider = { liveDragSwatchId },
-                        liveDragFloatProvider = { liveDragFloat },
-                        liveDragIntProvider = { liveDragInt },
-                        phase = state.phase,
-                        isDarkTheme = isDarkTheme,
-                        plaquePctColor = plaquePctColor,
-                        surfacePillBg = surfacePillBg,
-                        modifier = Modifier
-                            .weight(0.76f)
-                            .offset(y = (-1.5).dp)
-                            .graphicsLayer {
-                                translationX = shakeOffset.value + capBumpOffset.value
-                                rotationZ = shakeRotation.value
-                            }
-                    )
                 }
 
+                Spacer(Modifier.height(8.dp))
+
+                // 3. TUBO DE TINTA HORIZONTAL (tampinha à esquerda, enchendo esquerda -> direita) + Badge abaixo
+                AtelierHorizontalPaintTube(
+                    palette = palette,
+                    committedEntries = state.entries,
+                    liveDragSwatchIdProvider = { liveDragSwatchId },
+                    liveDragFloatProvider = { liveDragFloat },
+                    liveDragIntProvider = { liveDragInt },
+                    phase = state.phase,
+                    isDarkTheme = isDarkTheme,
+                    plaquePctColor = plaquePctColor,
+                    surfacePillBg = surfacePillBg,
+                    modifier = Modifier.graphicsLayer {
+                        translationX = shakeOffset.value + capBumpOffset.value
+                        rotationZ = shakeRotation.value
+                    }
+                )
+
                 if (state.phase is GameplayPhase.Mixing) {
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(4.dp))
                     Surface(
                         color = surfacePillBg,
                         shape = CircleShape,
@@ -375,16 +401,18 @@ fun GameplayScreen(
                     ) {
                         Text(
                             text = "Misturando pigmentos...",
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = plaquePctColor,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
                         )
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
             }
 
-            // 3. FAIXA DE AÇÕES (Limpar + Botão Dourado Misturar)
+            // 4. FAIXA DE AÇÕES (Limpar + Botão Dourado Misturar)
             val totalFilled = state.entries.values.sum()
             Row(
                 modifier = Modifier
@@ -462,7 +490,7 @@ fun GameplayScreen(
                 }
             }
 
-            // 4. GODÊ DE MADEIRA IMPRESSIONISTA
+            // 5. GODÊ DE MADEIRA IMPRESSIONISTA (Toque +5% ou arraste ↑ / ↓)
             AtelierPigmentDock(
                 palette = palette,
                 committedEntries = state.entries,
@@ -541,10 +569,9 @@ private fun ArtworkLoupeStage(
     val context = LocalContext.current
     var isPeeking by remember { mutableStateOf(false) }
 
-    // Estados da animação de varredura/busca da lupa ao iniciar cada rodada
     val scanX = remember { Animatable(0.24f) }
     val scanY = remember { Animatable(0.28f) }
-    val introProgress = remember { Animatable(1f) } // 1f = lupa buscando na obra, 0f = estacionada no centro
+    val introProgress = remember { Animatable(1f) }
     val lockPulse = remember { Animatable(0f) }
     var isScanning by remember { mutableStateOf(true) }
 
@@ -556,7 +583,6 @@ private fun ArtworkLoupeStage(
         introProgress.snapTo(1f)
         lockPulse.snapTo(0f)
 
-        // Pontos de passagem orgânicos opostos ao destino para dar uma varrida natural pela pintura
         val wp1X = if (clampedTargetX > 0.5f) 0.24f else 0.74f
         val wp1Y = if (clampedTargetY > 0.5f) 0.26f else 0.72f
         val wp2X = if (clampedTargetX > 0.5f) 0.62f else 0.36f
@@ -565,7 +591,6 @@ private fun ArtworkLoupeStage(
         scanX.snapTo(wp1X)
         scanY.snapTo(wp1Y)
 
-        // 1) Varredura 1 -> 2
         val leg1 = launch {
             scanX.animateTo(wp2X, tween(580, easing = FastOutSlowInEasing))
         }
@@ -574,7 +599,6 @@ private fun ArtworkLoupeStage(
         }
         leg1.join(); leg1Y.join()
 
-        // 2) Varredura 2 -> Ponto sorteado/predefinido
         val leg2 = launch {
             scanX.animateTo(clampedTargetX, tween(640, easing = FastOutSlowInEasing))
         }
@@ -583,13 +607,11 @@ private fun ArtworkLoupeStage(
         }
         leg2.join(); leg2Y.join()
 
-        // 3) Trava no ponto com pulso dourado + tick tátil suave
         performSoftTick(context, isCommit = false)
         lockPulse.animateTo(1f, tween(260, easing = FastOutSlowInEasing))
         delay(340L)
         isScanning = false
 
-        // 4) Lupa desliza do ponto até o centro, expande e isola a cor-alvo no anel neutro
         introProgress.animateTo(
             targetValue = 0f,
             animationSpec = tween(
@@ -631,8 +653,8 @@ private fun ArtworkLoupeStage(
         val density = LocalDensity.current
         val boxW = with(density) { maxWidth.toPx() }
         val boxH = with(density) { maxHeight.toPx() }
+        val minSide = minOf(boxW, boxH)
 
-        // 1) Pintura real de fundo
         Image(
             painter = painterResource(id = drawableRes),
             contentDescription = artworkTitle,
@@ -642,7 +664,6 @@ private fun ArtworkLoupeStage(
                 .clip(RoundedCornerShape(2.dp))
         )
 
-        // Véu sutil escuro quando a lupa está estacionada, some na varredura e ao espiar
         val veilAlpha = (1f - peekProgress) * 0.24f
         if (veilAlpha > 0.01f) {
             Box(
@@ -652,7 +673,6 @@ private fun ArtworkLoupeStage(
             )
         }
 
-        // Retículo sobre o ponto (pulsa dourado quando trava na busca e aparece ao espiar)
         val showReticle = (!isScanning && peekProgress > 0.15f) || (isScanning && lockPulse.value > 0.02f)
         if (showReticle) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -679,14 +699,14 @@ private fun ArtworkLoupeStage(
             }
         }
 
-        // 2) Lupa Impressionista de Latão & Nogueira
-        val parkedLoupeW = boxW * 0.90f
-        val peekLoupeW = boxW * 0.42f
+        // Lupa dimensionada pelo menor lado (funciona igual em quadros horizontais e verticais)
+        val parkedLoupeW = minSide * 0.88f
+        val peekLoupeW = minSide * 0.44f
         val loupeW = parkedLoupeW + (peekLoupeW - parkedLoupeW) * peekProgress
         val loupeH = loupeW / LOUPE_ASPECT
 
-        val parkedCenterX = boxW * 0.47f
-        val parkedCenterY = boxH * 0.47f
+        val parkedCenterX = boxW * 0.48f
+        val parkedCenterY = boxH * 0.48f
 
         val activeSpotX = if (isScanning) scanX.value * boxW else clampedTargetX * boxW
         val activeSpotY = if (isScanning) scanY.value * boxH else clampedTargetY * boxH
@@ -705,7 +725,6 @@ private fun ArtworkLoupeStage(
                 .offset { IntOffset(loupeLeft.roundToInt(), loupeTop.roundToInt()) }
                 .size(width = loupeWDp, height = loupeHDp)
         ) {
-            // Lente circular com anel neutro #FAF6EE e a cor-alvo (transparente durante busca e espiada)
             val fillAlpha = (1f - peekProgress * 1.15f).coerceIn(0f, 1f)
             if (fillAlpha > 0.01f) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -735,7 +754,6 @@ private fun ArtworkLoupeStage(
             )
         }
 
-        // Pílula de status: "Buscando cor..." durante a varredura, "Segure p/ espiar" quando estacionada
         val hintText = if (isScanning) "Buscando cor..." else "Segure p/ espiar"
         val hintAlpha = if (isScanning) 0.92f else (1f - peekProgress * 2.5f).coerceIn(0f, 1f)
         if (hintAlpha > 0.02f) {
@@ -767,8 +785,8 @@ private fun AtelierTargetBrassPlaque(
 ) {
     Box(
         modifier = modifier
-            .fillMaxWidth(0.92f)
-            .height(31.dp)
+            .width(214.dp)
+            .height(30.dp)
             .shadow(
                 elevation = 4.dp,
                 shape = RoundedCornerShape(16.dp),
@@ -786,13 +804,13 @@ private fun AtelierTargetBrassPlaque(
         Text(
             text = text.uppercase(),
             color = Color(0xFF46300A),
-            fontSize = 9.sp,
+            fontSize = 9.5.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 0.9.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier.padding(horizontal = 18.dp)
         )
     }
 }
@@ -873,7 +891,7 @@ private fun AtelierTopHud(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -911,7 +929,7 @@ private fun AtelierTopHud(
 }
 
 @Composable
-private fun AtelierPaintTube(
+private fun AtelierHorizontalPaintTube(
     palette: List<ColorSwatch>,
     committedEntries: Map<String, Int>,
     liveDragSwatchIdProvider: () -> String?,
@@ -926,19 +944,20 @@ private fun AtelierPaintTube(
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Box(
             modifier = Modifier
-                .width(102.dp)
-                .aspectRatio(257f / 640f),
+                .width(250.dp)
+                .aspectRatio(640f / 257f),
             contentAlignment = Alignment.Center
         ) {
+            // 1) Fundo metálico côncavo + camadas de tinta preenchendo da ESQUERDA -> DIREITA
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val winLeft = size.width * 0.252f
-                val winTop = size.height * 0.274f
-                val winW = size.width * 0.492f
-                val winH = size.height * 0.369f
+                val winLeft = size.width * 0.272f
+                val winTop = size.height * 0.254f
+                val winW = size.width * 0.372f
+                val winH = size.height * 0.492f
 
                 val dragId = liveDragSwatchIdProvider()
                 val dragPct = liveDragFloatProvider()
@@ -954,23 +973,23 @@ private fun AtelierPaintTube(
                     is GameplayPhase.Mixing, is GameplayPhase.Finished -> (totalSum / 100f).coerceAtLeast(0.25f)
                     GameplayPhase.Selecting -> totalSum / 100f
                 }
-                val totalFillHeight = winH * fillRatio
+                val totalFillWidth = winW * fillRatio
 
-                val backLeft = size.width * 0.235f
-                val backTop = size.height * 0.265f
-                val backW = size.width * 0.530f
-                val backH = size.height * 0.388f
+                val backLeft = size.width * 0.262f
+                val backTop = size.height * 0.236f
+                val backW = size.width * 0.392f
+                val backH = size.height * 0.528f
                 drawRect(
-                    brush = Brush.horizontalGradient(
+                    brush = Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.00f to Color(0xFF3E3A34),
-                            0.24f to Color(0xFF5D5850),
-                            0.64f to Color(0xFF908B81),
-                            0.86f to Color(0xFF757067),
-                            1.00f to Color(0xFF4C4841)
+                            0.26f to Color(0xFF645F56),
+                            0.60f to Color(0xFF928D83),
+                            0.86f to Color(0xFF706B62),
+                            1.00f to Color(0xFF444039)
                         ),
-                        startX = backLeft,
-                        endX = backLeft + backW
+                        startY = backTop,
+                        endY = backTop + backH
                     ),
                     topLeft = Offset(backLeft, backTop),
                     size = Size(backW, backH)
@@ -982,56 +1001,55 @@ private fun AtelierPaintTube(
                     right = winLeft + winW,
                     bottom = winTop + winH
                 ) {
+                    // Sombra suave na borda superior da janela recortada
                     drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color(0x5214100A), Color.Transparent),
-                            startX = winLeft,
-                            endX = winLeft + winW * 0.26f
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color(0x4D14100A), Color.Transparent),
+                            startY = winTop,
+                            endY = winTop + winH * 0.24f
                         ),
                         topLeft = Offset(winLeft, winTop),
-                        size = Size(winW * 0.26f, winH)
+                        size = Size(winW, winH * 0.24f)
                     )
 
                     when (phase) {
                         is GameplayPhase.Mixing -> {
                             val mixed = phase.previewMixedColor
-                            val topY = (winTop + winH) - totalFillHeight
                             drawRect(
-                                brush = Brush.horizontalGradient(
+                                brush = Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0.00f to mixed.shade(0.80f),
-                                        0.24f to mixed.shift(18, 16, 12),
+                                        0.26f to mixed.shift(18, 16, 12),
                                         0.68f to mixed.toComposeColor(),
                                         1.00f to mixed.shade(0.74f)
                                     ),
-                                    startX = winLeft,
-                                    endX = winLeft + winW
+                                    startY = winTop,
+                                    endY = winTop + winH
                                 ),
-                                topLeft = Offset(winLeft, topY),
-                                size = Size(winW, totalFillHeight)
+                                topLeft = Offset(winLeft, winTop),
+                                size = Size(totalFillWidth, winH)
                             )
                         }
                         is GameplayPhase.Finished -> {
                             val mixed = phase.result.mixedColor
-                            val topY = (winTop + winH) - totalFillHeight
                             drawRect(
-                                brush = Brush.horizontalGradient(
+                                brush = Brush.verticalGradient(
                                     colorStops = arrayOf(
                                         0.00f to mixed.shade(0.80f),
-                                        0.24f to mixed.shift(18, 16, 12),
+                                        0.26f to mixed.shift(18, 16, 12),
                                         0.68f to mixed.toComposeColor(),
                                         1.00f to mixed.shade(0.74f)
                                     ),
-                                    startX = winLeft,
-                                    endX = winLeft + winW
+                                    startY = winTop,
+                                    endY = winTop + winH
                                 ),
-                                topLeft = Offset(winLeft, topY),
-                                size = Size(winW, totalFillHeight)
+                                topLeft = Offset(winLeft, winTop),
+                                size = Size(totalFillWidth, winH)
                             )
                         }
                         GameplayPhase.Selecting -> {
                             if (totalSum > 0f) {
-                                var currentBottom = winTop + winH
+                                var currentLeft = winLeft
                                 var drawnLayers = 0
                                 palette.forEach { swatch ->
                                     val pct = if (dragId == swatch.id) {
@@ -1040,61 +1058,46 @@ private fun AtelierPaintTube(
                                         committedEntries[swatch.id]?.toFloat() ?: 0f
                                     }
                                     if (pct > 0.05f) {
-                                        val bandH = totalFillHeight * (pct / totalSum)
-                                        val topY = (currentBottom - bandH).coerceAtLeast(winTop)
+                                        val segW = totalFillWidth * (pct / totalSum)
+                                        val rightX = (currentLeft + segW).coerceAtMost(winLeft + winW)
                                         val rgb = swatch.color
 
-                                        val paintBrush = Brush.horizontalGradient(
+                                        val paintBrush = Brush.verticalGradient(
                                             colorStops = arrayOf(
                                                 0.00f to rgb.shade(0.80f),
-                                                0.24f to rgb.shift(18, 16, 12),
+                                                0.26f to rgb.shift(18, 16, 12),
                                                 0.68f to rgb.toComposeColor(),
                                                 1.00f to rgb.shade(0.74f)
                                             ),
-                                            startX = winLeft,
-                                            endX = winLeft + winW
+                                            startY = winTop,
+                                            endY = winTop + winH
                                         )
 
                                         val bandPath = Path().apply {
-                                            moveTo(winLeft, currentBottom)
-                                            lineTo(winLeft, topY + 2f)
+                                            moveTo(currentLeft, winTop)
+                                            lineTo(rightX + 1.5f, winTop)
                                             quadraticTo(
-                                                winLeft + winW * 0.35f, topY - 2f,
-                                                winLeft + winW * 0.68f, topY + 1.3f
+                                                rightX - 2.2f, winTop + winH * 0.35f,
+                                                rightX + 1.5f, winTop + winH * 0.68f
                                             )
                                             quadraticTo(
-                                                winLeft + winW * 0.86f, topY + 2.2f,
-                                                winLeft + winW, topY + 0.5f
+                                                rightX + 2.5f, winTop + winH * 0.86f,
+                                                rightX, winTop + winH
                                             )
-                                            lineTo(winLeft + winW, currentBottom)
+                                            lineTo(currentLeft, winTop + winH)
                                             close()
                                         }
                                         drawPath(path = bandPath, brush = paintBrush)
 
-                                        if (bandH > 10f) {
-                                            val streak = if (rgb.isLight()) {
-                                                Color(0x24785F3C)
-                                            } else {
-                                                Color(0x36FFFAEB)
-                                            }
-                                            drawLine(
-                                                color = streak,
-                                                start = Offset(winLeft + 6f, topY + (bandH * 0.36f).coerceAtMost(7f)),
-                                                end = Offset(winLeft + winW - 6f, topY + (bandH * 0.42f).coerceAtMost(8f)),
-                                                strokeWidth = 2f,
-                                                cap = StrokeCap.Round
-                                            )
-                                        }
-
                                         if (drawnLayers > 0) {
                                             drawLine(
                                                 color = Color(0x33190E05),
-                                                start = Offset(winLeft, currentBottom),
-                                                end = Offset(winLeft + winW, currentBottom),
-                                                strokeWidth = 1f
+                                                start = Offset(currentLeft, winTop),
+                                                end = Offset(currentLeft, winTop + winH),
+                                                strokeWidth = 1.2f
                                             )
                                         }
-                                        currentBottom = topY
+                                        currentLeft = rightX
                                         drawnLayers++
                                     }
                                 }
@@ -1102,45 +1105,48 @@ private fun AtelierPaintTube(
                         }
                     }
 
+                    // Sombra suave da borda esquerda da janela recortada
                     drawRect(
-                        brush = Brush.verticalGradient(
+                        brush = Brush.horizontalGradient(
                             colors = listOf(
                                 if (isDarkTheme) Color(0x6B000000) else Color(0x3D231608),
                                 Color.Transparent
                             ),
-                            startY = winTop,
-                            endY = winTop + winH * 0.14f
+                            startX = winLeft,
+                            endX = winLeft + winW * 0.14f
                         ),
                         topLeft = Offset(winLeft, winTop),
-                        size = Size(winW, winH * 0.14f)
+                        size = Size(winW * 0.14f, winH)
                     )
                 }
             }
 
+            // 2) Drawable do tubo horizontal (tampinha à esquerda)
             Image(
-                painter = painterResource(id = R.drawable.tube_atelier_oil),
+                painter = painterResource(id = R.drawable.tube_atelier_oil_horiz),
                 contentDescription = "Tubo de tinta a óleo",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
 
+            // 3) Reflexo cilíndrico horizontal + marcações de escala (25%, 50%, 75%)
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val winLeft = size.width * 0.2568f
-                val winTop = size.height * 0.2781f
-                val winW = size.width * 0.4825f
-                val winH = size.height * 0.3610f
+                val winLeft = size.width * 0.275f
+                val winTop = size.height * 0.258f
+                val winW = size.width * 0.365f
+                val winH = size.height * 0.484f
 
                 drawRoundRect(
-                    brush = Brush.horizontalGradient(
+                    brush = Brush.verticalGradient(
                         colorStops = arrayOf(
                             0.00f to Color(0x30191006),
-                            0.18f to Color(0x34FFFFFF),
-                            0.44f to Color(0x0AFFFFFF),
-                            0.76f to Color(0x0A000000),
+                            0.20f to Color(0x34FFFFFF),
+                            0.46f to Color(0x0AFFFFFF),
+                            0.78f to Color(0x0A000000),
                             1.00f to Color(0x3A140C05)
                         ),
-                        startX = winLeft,
-                        endX = winLeft + winW
+                        startY = winTop,
+                        endY = winTop + winH
                     ),
                     topLeft = Offset(winLeft, winTop),
                     size = Size(winW, winH),
@@ -1149,12 +1155,12 @@ private fun AtelierPaintTube(
 
                 val tickColor = if (isDarkTheme) Color(0x6BEDD59B) else Color(0x7A412D10)
                 listOf(0.25f to 6f, 0.50f to 10f, 0.75f to 6f).forEach { (frac, len) ->
-                    val y = winTop + winH * frac
+                    val x = winLeft + winW * frac
                     drawLine(
                         color = tickColor,
-                        start = Offset(winLeft + winW - len - 2f, y),
-                        end = Offset(winLeft + winW - 2f, y),
-                        strokeWidth = 1.4f
+                        start = Offset(x, winTop + winH - len - 2f),
+                        end = Offset(x, winTop + winH - 2f),
+                        strokeWidth = 1.5f
                     )
                 }
             }
@@ -1166,7 +1172,8 @@ private fun AtelierPaintTube(
             liveDragSwatchIdProvider = liveDragSwatchIdProvider,
             liveDragIntProvider = liveDragIntProvider,
             plaquePctColor = plaquePctColor,
-            surfacePillBg = surfacePillBg
+            surfacePillBg = surfacePillBg,
+            modifier = Modifier.offset(y = (-4).dp)
         )
     }
 }
@@ -1178,7 +1185,8 @@ private fun TubeTotalBadge(
     liveDragSwatchIdProvider: () -> String?,
     liveDragIntProvider: () -> Int,
     plaquePctColor: Color,
-    surfacePillBg: Color
+    surfacePillBg: Color,
+    modifier: Modifier = Modifier
 ) {
     val dragId = liveDragSwatchIdProvider()
     val dragPct = liveDragIntProvider()
@@ -1189,16 +1197,18 @@ private fun TubeTotalBadge(
 
     if (isFull) {
         Box(
-            modifier = Modifier
+            modifier = modifier
                 .clip(CircleShape)
                 .background(Brush.verticalGradient(listOf(Color(0xFFECD59C), Color(0xFFC8A04D))))
                 .border(1.dp, Color(0xFF8C6A27), CircleShape)
-                .padding(horizontal = 10.dp, vertical = 3.dp)
+                .padding(horizontal = 15.dp, vertical = 4.dp)
         ) {
             Text(
                 text = "100%",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                ),
                 color = Color(0xFF211506)
             )
         }
@@ -1207,14 +1217,17 @@ private fun TubeTotalBadge(
             color = surfacePillBg,
             shape = CircleShape,
             border = BorderStroke(1.dp, GameTheme.colors.border),
-            shadowElevation = 1.dp
+            shadowElevation = 2.dp,
+            modifier = modifier
         ) {
             Text(
                 text = "$totalSum%",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold
+                ),
                 color = plaquePctColor,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                modifier = Modifier.padding(horizontal = 15.dp, vertical = 4.dp)
             )
         }
     }
@@ -1304,8 +1317,8 @@ private fun AtelierPigmentDock(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 34.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -1326,7 +1339,7 @@ private fun AtelierPigmentDock(
                         text = if (activeSwatch != null) {
                             "${activeSwatch.name} · $activeDragPct%"
                         } else {
-                            "Arraste ↑ / ↓ na tinta"
+                            "Toque (+5%) ou arraste ↑ / ↓"
                         },
                         color = if (isDarkTheme) Color(0xFFEAD8B8) else Color(0xFF4D3012),
                         fontSize = 10.sp,
@@ -1450,7 +1463,7 @@ private fun AtelierPigmentDock(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(60.dp)
+                                .size(58.dp)
                                 .graphicsLayer {
                                     scaleX = dabScale
                                     scaleY = dabScale
