@@ -68,6 +68,12 @@ class GameplayController(
     val uiState: StateFlow<GameplayUiState> = _uiState.asStateFlow()
 
     private var timerJob: Job? = null
+    @Volatile
+    private var isTimerPaused: Boolean = false
+
+    fun setTimerPaused(paused: Boolean) {
+        isTimerPaused = paused
+    }
     private val recentMultiplayerIds = ArrayDeque<String>()
 
     fun loadStoryArtwork(
@@ -306,6 +312,7 @@ class GameplayController(
         timerJob = scope.launch {
             while (true) {
                 delay(1000L)
+                if (isTimerPaused) continue
                 val current = _uiState.value
                 val round = current.round ?: break
                 if (current.phase !is GameplayPhase.Selecting) break

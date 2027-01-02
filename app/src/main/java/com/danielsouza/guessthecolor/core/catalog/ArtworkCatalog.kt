@@ -70,7 +70,8 @@ data class ArtworkInfo(
     val year: String,
     val dimensions: String,
     val museum: String,
-    @DrawableRes val drawableRes: Int
+    @DrawableRes val drawableRes: Int,
+    val story: String = ""
 ) {
     /**
      * Chave estável para salvar progresso no Room (LevelProgressEntity) sem alterar o schema v1:
@@ -95,7 +96,9 @@ object ArtworkCatalog {
             year = "1503–1519",
             dimensions = "77 × 53 cm",
             museum = "Museu do Louvre, Paris",
-            drawableRes = R.drawable.art_ren_01_mona_lisa
+            drawableRes = R.drawable.art_ren_01_mona_lisa,
+            story = "Poucos sorrisos despertaram tanta curiosidade quanto o de Mona Lisa. Pintada por Leonardo da Vinci entre 1503 e 1519, durante o Renascimento, retrata Lisa Gherardini, esposa de um comerciante florentino. Uma mulher aparentemente comum, mas cujo retrato ultrapassou o próprio tempo.\n\n" +
+                "Leonardo dedicou anos à pintura, utilizando o sfumato, técnica que mistura luz e sombra suavemente, dando ao rosto uma naturalidade impressionante. Pintada a óleo sobre madeira de álamo, mede 77 × 53 centímetros e encontra-se no Museu do Louvre, em Paris, onde continua recebendo admiradores que tentam decifrar seu sorriso e sustentar seu olhar."
         ),
         ArtworkInfo(
             id = "art_ren_02_criacao_de_adao",

@@ -65,7 +65,7 @@ private sealed interface AppScreen {
     data object Menu : AppScreen { override val depth = 0 }
     data object StoryPeriods : AppScreen { override val depth = 1 }
     data object Ranking : AppScreen { override val depth = 1 }
-    data class PeriodLevels(val period: ArtPeriodId) : AppScreen { override val depth = 2 }
+    data class PeriodLevels(val period: ArtPeriodId, val savedPage: Int? = null) : AppScreen { override val depth = 2 }
     data class Gameplay(val mode: GamePlayMode, val period: ArtPeriodId? = null) : AppScreen {
         override val depth = 3
     }
@@ -245,6 +245,7 @@ class MainActivity : ComponentActivity() {
                                     period = screen.period,
                                     artworks = ArtworkCatalog.storyArtworksByPeriod(screen.period),
                                     progressMap = progressMap,
+                                    savedPage = screen.savedPage,
                                     onArtworkSelected = { artwork ->
                                         gameplayController.loadStoryArtwork(artwork)
                                         currentScreen = AppScreen.Gameplay(
@@ -268,7 +269,9 @@ class MainActivity : ComponentActivity() {
                                 val exitAction = {
                                     scope.launch { refreshData() }
                                     currentScreen = if (screen.mode == GamePlayMode.STORY && screen.period != null) {
-                                        AppScreen.PeriodLevels(screen.period)
+                                        val lastPhase = gameplayController.uiState.value.artwork?.phaseNumber
+                                        val returnPage = lastPhase?.let { (it - 1).coerceAtLeast(0) / com.danielsouza.guessthecolor.ui.screens.LEVELS_PAGE_SIZE }
+                                        AppScreen.PeriodLevels(screen.period, savedPage = returnPage)
                                     } else {
                                         AppScreen.Menu
                                     }

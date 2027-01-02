@@ -19,12 +19,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -43,10 +46,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -92,6 +98,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -173,6 +180,23 @@ fun GameplayScreen(
     val artwork = state.artwork
     val sampledPoint = state.sampledPoint
     val palette = round.modeConfig.palette
+
+    val hasStory = artwork?.story?.isNotBlank() == true
+    val shouldAutoShowStory = state.mode == GamePlayMode.STORY && hasStory
+    var showStoryDialog by remember(artwork?.id, state.mode) { mutableStateOf(false) }
+    var hasDismissedInitialStory by remember(artwork?.id, state.mode) { mutableStateOf(!shouldAutoShowStory) }
+
+    LaunchedEffect(artwork?.id, state.mode, shouldAutoShowStory) {
+        if (shouldAutoShowStory && !hasDismissedInitialStory) {
+            delay(70L)
+            showStoryDialog = true
+        }
+    }
+
+    LaunchedEffect(showStoryDialog, hasDismissedInitialStory, state.phase) {
+        val storyBlocking = showStoryDialog || !hasDismissedInitialStory
+        controller.setTimerPaused(storyBlocking && state.phase is GameplayPhase.Selecting)
+    }
 
     val plaqueNumColor = if (isDarkTheme) Color(0xFFEDD59B) else Color(0xFF6E5118)
     val plaquePctColor = if (isDarkTheme) Color(0xFFD4B161) else Color(0xFFAE822B)
@@ -340,6 +364,7 @@ fun GameplayScreen(
                                 targetColor = round.targetColor.toComposeColor(),
                                 normX = sampledPoint?.normX ?: 0.5f,
                                 normY = sampledPoint?.normY ?: 0.5f,
+                                holdInitialScan = !hasDismissedInitialStory,
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -347,7 +372,10 @@ fun GameplayScreen(
                         Spacer(Modifier.height(12.dp))
 
                         AtelierTargetBrassPlaque(
-                            text = artwork?.title ?: round.title.ifBlank { "Cor Alvo" }
+                            text = artwork?.title ?: round.title.ifBlank { "Cor Alvo" },
+                            onClick = if (hasStory) {
+                                { showStoryDialog = true }
+                            } else null
                         )
 
                         if (artwork != null) {
@@ -513,6 +541,75 @@ fun GameplayScreen(
             )
         }
 
+        // POPUP "HISTÓRIA DA OBRA" — Fundo escurecido + Moldura com animação real de abrir/fechar
+        val isStoryVisible = showStoryDialog && artwork != null && hasStory
+        val dismissStory = {
+            showStoryDialog = false
+            hasDismissedInitialStory = true
+        }
+
+        AnimatedVisibility(
+            visible = isStoryVisible,
+            enter = fadeIn(tween(280)),
+            exit = fadeOut(tween(230)),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(29f)
+        ) {
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (isDarkTheme) 0.72f else 0.56f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClick = dismissStory
+                    )
+            )
+        }
+
+        AnimatedVisibility(
+            visible = isStoryVisible,
+            enter = fadeIn(tween(260)) +
+                scaleIn(
+                    initialScale = 0.72f,
+                    animationSpec = spring(
+                        dampingRatio = 0.72f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) +
+                slideInVertically(
+                    initialOffsetY = { it / 5 },
+                    animationSpec = spring(
+                        dampingRatio = 0.76f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ),
+            exit = fadeOut(tween(200)) +
+                scaleOut(
+                    targetScale = 0.74f,
+                    animationSpec = tween(230, easing = FastOutSlowInEasing)
+                ) +
+                slideOutVertically(
+                    targetOffsetY = { it / 5 },
+                    animationSpec = tween(230, easing = FastOutSlowInEasing)
+                ),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 22.dp, vertical = 28.dp)
+                .zIndex(30f)
+        ) {
+            if (artwork != null) {
+                AtelierArtworkStoryCard(
+                    artwork = artwork,
+                    isDarkTheme = isDarkTheme,
+                    isFirstOpen = !hasDismissedInitialStory,
+                    onDismiss = dismissStory
+                )
+            }
+        }
+
         // MODAL DE RESULTADO EMOLDURADO COM ANIMAÇÃO DO PINCEL
         val finishedPhase = state.phase as? GameplayPhase.Finished
         AnimatedVisibility(
@@ -564,6 +661,7 @@ private fun ArtworkLoupeStage(
     targetColor: Color,
     normX: Float,
     normY: Float,
+    holdInitialScan: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -578,7 +676,13 @@ private fun ArtworkLoupeStage(
     val clampedTargetX = normX.coerceIn(0.12f, 0.88f)
     val clampedTargetY = normY.coerceIn(0.12f, 0.88f)
 
-    LaunchedEffect(drawableRes, clampedTargetX, clampedTargetY) {
+    LaunchedEffect(drawableRes, clampedTargetX, clampedTargetY, holdInitialScan) {
+        if (holdInitialScan) {
+            isScanning = true
+            introProgress.snapTo(1f)
+            lockPulse.snapTo(0f)
+            return@LaunchedEffect
+        }
         isScanning = true
         introProgress.snapTo(1f)
         lockPulse.snapTo(0f)
@@ -781,8 +885,10 @@ private fun ArtworkLoupeStage(
 @Composable
 private fun AtelierTargetBrassPlaque(
     text: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .width(214.dp)
@@ -792,6 +898,15 @@ private fun AtelierTargetBrassPlaque(
                 shape = RoundedCornerShape(16.dp),
                 ambientColor = Color(0x45180F06),
                 spotColor = Color(0x55180F06)
+            )
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick
+                    )
+                } else Modifier
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -2317,6 +2432,207 @@ private fun BrushRevealSwatch(
                             cap = StrokeCap.Round
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AtelierArtworkStoryCard(
+    artwork: ArtworkInfo,
+    isDarkTheme: Boolean,
+    isFirstOpen: Boolean,
+    onDismiss: () -> Unit
+) {
+    val paperBg = if (isDarkTheme) {
+        Brush.verticalGradient(listOf(Color(0xFF211D18), Color(0xFF171411)))
+    } else {
+        Brush.verticalGradient(listOf(Color(0xFFFBF6EA), Color(0xFFF2E9D5)))
+    }
+    val inkPrimary = if (isDarkTheme) Color(0xFFF2EADC) else Color(0xFF2B2014)
+    val inkSecondary = if (isDarkTheme) Color(0xFFBBA88B) else Color(0xFF6B563E)
+    val dividerColor = if (isDarkTheme) Color(0x42D4B161) else Color(0x4D917038)
+    val tagBg = if (isDarkTheme) Color(0x24D4B161) else Color(0x22AE822B)
+    val tagInk = if (isDarkTheme) Color(0xFFEDD59B) else Color(0xFF7D5917)
+    val closeBg = if (isDarkTheme) Color(0x26FFF4D6) else Color(0x1E2A1E10)
+    val closeInk = if (isDarkTheme) Color(0xFFEDD59B) else Color(0xFF4A3518)
+
+    val paragraphs = remember(artwork.story) {
+        artwork.story
+            .split("\n\n")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+    }
+
+    val cardInteraction = remember { MutableInteractionSource() }
+
+    AtelierFrameBox(
+        isDarkTheme = isDarkTheme,
+        borderWidth = 14.dp,
+        tileEdges = false,
+        shadowElevation = 22.dp,
+        shadowOffsetX = 0.dp,
+        shadowOffsetY = 12.dp,
+        shadowAlpha = if (isDarkTheme) 0.85f else 0.52f,
+        contactShadowAlpha = if (isDarkTheme) 0.90f else 0.58f,
+        innerShadowStrength = 0.44f,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(
+                interactionSource = cardInteraction,
+                indication = null,
+                onClick = {}
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(paperBg)
+                .padding(horizontal = 18.dp, vertical = 16.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(tagBg)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "HISTÓRIA DA OBRA · FASE ${artwork.phaseNumber.toString().padStart(2, '0')}",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.9.sp,
+                        color = tagInk
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 34.dp)
+                ) {
+                    Image(
+                        painter = painterResource(id = artwork.drawableRes),
+                        contentDescription = artwork.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.dp, dividerColor, RoundedCornerShape(6.dp))
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = artwork.title,
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 17.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = inkPrimary
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "${artwork.artist} · ${artwork.year}",
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            color = inkSecondary
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color.Transparent, dividerColor, dividerColor, Color.Transparent)
+                            )
+                        )
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                paragraphs.forEachIndexed { idx, paragraph ->
+                    if (idx > 0) Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = paragraph,
+                        fontSize = 13.sp,
+                        lineHeight = 19.5.sp,
+                        color = inkPrimary.copy(alpha = 0.92f)
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color(0xFFECD59C), Color(0xFFC89F4B))
+                            )
+                        )
+                        .border(1.dp, Color(0xFF8C6A27), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isFirstOpen) "Começar Fase" else "Voltar à Pintura",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.3.sp,
+                        color = Color(0xFF241706)
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Text(
+                    text = "Toque na plaquinha da obra para reler quando quiser",
+                    fontSize = 10.sp,
+                    color = inkSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            // Botão X declarado DEPOIS da Column para ficar sempre no topo e receber cliques (área de toque 36.dp)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .zIndex(2f)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(closeBg)
+                        .border(1.dp, dividerColor, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Fechar",
+                        tint = closeInk,
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
